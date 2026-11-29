@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: gvu-api-staging
+    runtime: node
+    branch: main
+    rootDir: .
+    # Confirm this plan before syncing the Blueprint.
+    plan: free
+    # Choose a region in Render before creating the service; none is selected here.
+    numInstances: 1
+    buildCommand: npm ci --include=dev && npm run build:shared && npm run build -w @gvu/api
+    startCommand: npm run start -w @gvu/api
+    healthCheckPath: /health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      # Render injects PORT at runtime; do not set it here.
+      - key: ALLOWED_ORIGINS
+        value: https://visuniverseg.github.io
+      - key: ALLOWED_REDIRECT_URIS
+        value: https://visuniverseg.github.io/github-visual-universe/auth/callback/
+      - key: GITHUB_APP_CLIENT_ID
+        sync: false
+      - key: GITHUB_APP_CLIENT_SECRET
+        sync: false
