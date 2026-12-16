@@ -200,9 +200,9 @@ describe('POST /auth/token: success', () => {
       }
 
       for (let count = 0; count < 120; count += 1) {
-        expect(
-          (await post(app, '/auth/revoke', revokeBody, spoofedHeaders(count))).status,
-        ).toBe(200);
+        expect((await post(app, '/auth/revoke', revokeBody, spoofedHeaders(count))).status).toBe(
+          200,
+        );
       }
 
       const tokenDenied = await post(app, '/auth/token', validBody, spoofedHeaders(60));
