@@ -92,7 +92,7 @@ purpose. A feature that needs another permission is a decision, not a quiet chan
 
 | Purpose                     | Development                              | Production (exact match, trailing slash included)                         |
 | --------------------------- | ---------------------------------------- | ------------------------------------------------------------------------- |
-| User-authorization callback | `http://localhost:5173/auth/callback`    | `https://visuniverseg.github.io/github-visual-universe/auth/callback/`    |
+| User-authorization callback | `http://localhost:5173/auth/callback`    | `https://VisUniverseG.github.io/github-visual-universe/auth/callback/`    |
 | Setup URL                   | `http://localhost:5173/install/complete` | `https://visuniverseg.github.io/github-visual-universe/install/complete/` |
 | Broker allowed origin       | `http://localhost:5173`                  | `https://visuniverseg.github.io`                                          |
 

@@ -54,5 +54,17 @@ export function isCallbackLocation(
   location: Pick<Location, 'origin' | 'pathname'>,
   redirectUri: string,
 ): boolean {
-  return `${location.origin}${location.pathname}` === redirectUri;
+  try {
+    const callback = new URL(redirectUri);
+    return (
+      callback.username === '' &&
+      callback.password === '' &&
+      callback.search === '' &&
+      callback.hash === '' &&
+      callback.origin === location.origin &&
+      callback.pathname === location.pathname
+    );
+  } catch {
+    return false;
+  }
 }

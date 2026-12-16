@@ -7,14 +7,14 @@ describe('readAuthSettings', () => {
       readAuthSettings({
         VITE_GITHUB_APP_CLIENT_ID: 'Iv1.testclientid',
         VITE_AUTH_REDIRECT_URI:
-          'https://visuniverseg.github.io/github-visual-universe/auth/callback/',
+          'https://VisUniverseG.github.io/github-visual-universe/auth/callback/',
         VITE_API_BASE_URL: 'https://api.example.com',
       }),
     ).toEqual({
       ok: true,
       settings: {
         clientId: 'Iv1.testclientid',
-        redirectUri: 'https://visuniverseg.github.io/github-visual-universe/auth/callback/',
+        redirectUri: 'https://VisUniverseG.github.io/github-visual-universe/auth/callback/',
         apiBaseUrl: 'https://api.example.com',
       },
     });
@@ -82,6 +82,27 @@ describe('isCallbackLocation', () => {
     ).toBe(false);
     expect(
       isCallbackLocation({ origin: 'https://example.github.io', pathname: '/' }, redirectUri),
+    ).toBe(false);
+  });
+
+  it('matches a callback hostname regardless of its letter case', () => {
+    expect(
+      isCallbackLocation(
+        {
+          origin: 'https://visuniverseg.github.io',
+          pathname: '/github-visual-universe/auth/callback/',
+        },
+        'https://VisUniverseG.github.io/github-visual-universe/auth/callback/',
+      ),
+    ).toBe(true);
+  });
+
+  it('does not match callbacks containing credentials', () => {
+    expect(
+      isCallbackLocation(
+        { origin: 'https://example.github.io', pathname: '/app/auth/callback/' },
+        'https://user:password@example.github.io/app/auth/callback/',
+      ),
     ).toBe(false);
   });
 });
