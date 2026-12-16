@@ -18,7 +18,7 @@ services:
       - key: ALLOWED_ORIGINS
         value: https://visuniverseg.github.io
       - key: ALLOWED_REDIRECT_URIS
-        value: https://VisUniverseG.github.io/github-visual-universe/auth/callback/
+        value: https://visuniverseg.github.io/github-visual-universe/auth/callback/
       - key: GITHUB_APP_CLIENT_ID
         sync: false
       - key: GITHUB_APP_CLIENT_SECRET
