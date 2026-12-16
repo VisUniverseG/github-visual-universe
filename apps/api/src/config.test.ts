@@ -96,11 +96,11 @@ describe('parseAllowedRedirectUris', () => {
   it('accepts the configured local and production callbacks exactly', () => {
     expect(
       parseAllowedRedirectUris(
-        'http://localhost:5173/auth/callback, https://VisUniverseG.github.io/github-visual-universe/auth/callback/',
+        'http://localhost:5173/auth/callback, https://visuniverseg.github.io/github-visual-universe/auth/callback/',
       ),
     ).toEqual([
       'http://localhost:5173/auth/callback',
-      'https://VisUniverseG.github.io/github-visual-universe/auth/callback/',
+      'https://visuniverseg.github.io/github-visual-universe/auth/callback/',
     ]);
   });
 

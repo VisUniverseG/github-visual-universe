@@ -98,7 +98,7 @@ jobs:
         env:
           VITE_API_BASE_URL: https://gvu-api-staging.onrender.com
           VITE_GITHUB_APP_CLIENT_ID: Iv23liB49QwWlTLzZpQ5
-          VITE_AUTH_REDIRECT_URI: https://VisUniverseG.github.io/github-visual-universe/auth/callback/
+          VITE_AUTH_REDIRECT_URI: https://visuniverseg.github.io/github-visual-universe/auth/callback/
           VITE_BASE_PATH: /github-visual-universe/
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

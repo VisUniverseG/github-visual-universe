@@ -55,8 +55,8 @@ export function parseAllowedOrigins(raw: string | undefined): readonly string[] 
 }
 
 /**
- * Parses the redirect URI allow-list. Entries are retained for exact matching; hostname case
- * is the only exception when checking that a URI is in canonical form.
+ * Parses the redirect URI allow-list. Each entry must already be in canonical URL form, so
+ * what is configured is exactly what is compared: nothing is silently normalized.
  */
 export function parseAllowedRedirectUris(raw: string | undefined): readonly string[] {
   const entries = (raw === undefined || raw.trim() === '' ? DEFAULT_REDIRECT_URIS : raw)
@@ -82,11 +82,7 @@ export function parseAllowedRedirectUris(raw: string | undefined): readonly stri
         `ALLOWED_REDIRECT_URIS entries must not contain a fragment, query or credentials: ${entry}`,
       );
     }
-    const entryWithCanonicalHostname = entry.replace(
-      /^(https?:\/\/)([^/]+)/,
-      (_match, scheme: string, authority: string) => `${scheme}${authority.toLowerCase()}`,
-    );
-    if (url.href !== entryWithCanonicalHostname) {
+    if (url.href !== entry) {
       throw new Error(
         `ALLOWED_REDIRECT_URIS entries must be in canonical form (expected "${url.href}"): ${entry}`,
       );
