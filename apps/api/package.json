@@ -8,8 +8,8 @@
   "main": "./dist/index.js",
   "dependencies": {
     "@gvu/shared": "0.0.0",
-    "@hono/node-server": "2.1.5",
-    "hono": "4.13.14"
+    "@hono/node-server": "2.1.13",
+    "hono": "4.13.27"
   },
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=.env src/index.ts",
