@@ -183,8 +183,12 @@ No software can promise perfect security, and we want to be clear about the limi
   long it exists, but it does **not** remove this risk. The token is meant to be read-only
   (that depends on the unchecked app permissions above) and short-lived to limit the damage.
 - The sign-in server handles credentials in transit, so a compromised server deployment could in
-  principle capture them. We keep that server small and review its code in the open. It also has no
-  rate limiting yet, which is required before any public deployment.
+  principle capture them. We keep that server small and review its code in the open. Its
+  authentication endpoints use aggregate in-memory fallback limits per process: 60 token exchanges
+  and 120 revocations per 10 minutes. All callers share each endpoint's quota, so one caller can
+  exhaust it; counters reset when the process restarts. The broker does not use a client IP or trust
+  forwarded headers as a rate-limit identity. These limits are not per-user or per-IP protection;
+  per-client limits require a separately verified identity source.
 - Some behaviours of GitHub's system are **not yet verified**, for example which private
   contribution details GitHub shows to an app like this, how some organization and enterprise
   settings affect access, whether private repositories and accounts are isolated from each other as

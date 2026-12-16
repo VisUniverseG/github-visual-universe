@@ -537,9 +537,11 @@ Because the risk cannot be removed, preventing script injection is mandatory (se
 - **CSP is build-only.** The `<meta>` CSP is injected into the built site; `npm run dev` runs without
   one, so check CSP behaviour with `vite preview`. A `<meta>` CSP cannot express every directive
   (for example `frame-ancestors`).
-- **Rate limiting is NOT implemented and is a required security task before any public deployment.**
-  `/auth/token` and `/auth/revoke` currently have no per-client limits. It was deferred only because
-  this milestone runs locally.
+- **Auth broker rate limiting is aggregate and process-local, not per-client.** `/auth/token` allows
+  60 attempts and `/auth/revoke` allows 120 attempts per 10 minutes per process. Callers share each
+  endpoint's fallback bucket, so one caller can exhaust it; counters reset when the process
+  restarts. No client IP is used, and forwarded headers are not trusted as rate-limit identities.
+  Per-client limits require a separately verified identity source.
 - GitHub Pages serves static files, so the production callback
   (`.../github-visual-universe/auth/callback/`) needs a real `auth/callback/index.html` (or a
   `404.html` fallback) before deployment. This is deployment work that has not been done.

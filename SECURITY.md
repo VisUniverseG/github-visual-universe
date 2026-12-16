@@ -8,9 +8,12 @@ browser and GitHub. This document describes the security model and how to report
 > **implemented**. Their automated tests use **mocked** GitHub responses, which show that the code
 > behaves as designed but not how real GitHub behaves. The maintainer reports running sign-in and
 > repository discovery against real GitHub (see [ARCHITECTURE.md](./docs/ARCHITECTURE.md)); that is
-> a documented claim that cannot be reproduced from this repository. Rate limiting on the broker is
-> **not implemented and is required before any public deployment.** Many GitHub behaviours the
-> model relies on are still **unverified** (see "Unresolved behaviour"). The model is described in
+> a documented claim that cannot be reproduced from this repository. The broker uses aggregate,
+> per-process fallback limits: 60 token exchanges and 120 revocations per 10 minutes. Callers share
+> each endpoint's quota, so one caller can exhaust it; counters reset when the process restarts.
+> These are not per-user or per-IP limits, and no forwarded header is used as a rate-limit identity.
+> Per-client limits require a separately verified identity source. Many GitHub behaviours the model
+> relies on are still **unverified** (see "Unresolved behaviour"). The model is described in
 > [ADR 0001](./docs/adr/0001-auth-broker-and-direct-github-access.md). Sections marked
 > _(planned)_ are not yet in code. Where this document and the ADR differ, the ADR takes precedence.
 
@@ -154,10 +157,15 @@ verified live except where stated.**
 
 **Rate limiting on the broker**
 
-- Implemented: **no.** `/auth/token` and `/auth/revoke` have no per-client limits.
-- Mock tests: none.
+- Implemented: aggregate in-memory fallback buckets per process: `/auth/token` allows 60 requests
+  per 10 minutes and `/auth/revoke` allows 120 per 10 minutes. There is no configured client
+  identity, so callers share the relevant endpoint's bucket; a caller can exhaust it.
+- The counters reset when the API process restarts. No client IP is used, and forwarded headers are
+  not trusted as identities. These limits are not per-user or per-IP protection.
+- Mock tests: yes.
 - Verified live: no.
-- Open: **required before any public deployment.**
+- Open: per-client rate limiting requires a separately verified identity source. Until one is
+  established, the aggregate fallback remains the accepted limitation.
 
 **`state` and PKCE verifier: random, single-use, short-lived**
 
