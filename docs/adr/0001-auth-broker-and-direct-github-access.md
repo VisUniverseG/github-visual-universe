@@ -300,8 +300,13 @@ organization repositories) is **not verified**.
 
 The decision text above stays as the requirement. The code does not yet meet these parts of it:
 
-- **Per-client rate limiting in the broker** (Decision 6). `/auth/token` and `/auth/revoke` have no
-  per-client limits. It is required before any public deployment.
+- **Per-client rate limiting in the broker** (Decision 6). The original design calls for per-client
+  limits, but no trusted client identity source is currently configured. The accepted M1 interim
+  policy is aggregate, in-memory fallback buckets per process: 60 token exchanges and 120
+  revocations per 10 minutes. Callers share each endpoint's quota, a caller can exhaust it, and
+  counters reset when the process restarts. No client IP or forwarded header is used as an identity.
+  This does not implement the original per-client policy; revisit it when a trustworthy identity
+  source is established.
 - **Per-request logging** (Decision 6). The broker logs no method, path, status or request id. It
   logs only fixed reason strings for failed exchanges and revocations.
 - **GraphQL** (Decision 7). Only REST is implemented.

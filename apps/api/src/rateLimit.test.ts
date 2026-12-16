@@ -46,6 +46,24 @@ describe('RateLimiter', () => {
     expect(limiter.tryAcquire('\u0000bad').allowed).toBe(false);
   });
 
+  it('expires the fallback bucket at the window boundary', () => {
+    let now = 1_000_000;
+    const limiter = new RateLimiter({
+      ...RATE_LIMIT_POLICIES.token,
+      fallbackLimit: 1,
+      now: () => now,
+    });
+
+    expect(limiter.tryAcquire(null)).toEqual({ allowed: true, retryAfterSeconds: 0 });
+    expect(limiter.tryAcquire(null)).toEqual({
+      allowed: false,
+      retryAfterSeconds: RATE_LIMIT_POLICIES.token.windowMs / 1000,
+    });
+
+    now += RATE_LIMIT_POLICIES.token.windowMs;
+    expect(limiter.tryAcquire(null)).toEqual({ allowed: true, retryAfterSeconds: 0 });
+  });
+
   it('does not evict active buckets and rejects new identities at capacity', () => {
     let now = 1_000_000;
     const limiter = new RateLimiter({

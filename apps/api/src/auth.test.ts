@@ -179,16 +179,42 @@ describe('POST /auth/token: success', () => {
       expect(fetchImpl).toHaveBeenCalledTimes(10);
     });
 
-    it('ignores forwarded headers when no trusted identity resolver is configured', async () => {
-      const { app } = setup();
-      const headers = { 'X-Forwarded-For': '198.51.100.10' };
+    it('uses shared per-endpoint fallback quotas and ignores forwarding headers', async () => {
+      let upstreamCalls = 0;
+      const { app, fetchImpl } = setup({
+        now: () => 1_000_000,
+        github: () => {
+          upstreamCalls += 1;
+          return upstreamCalls <= 60 ? githubOk() : new Response(null, { status: 204 });
+        },
+      });
+      const spoofedHeaders = (index: number) => ({
+        'X-Forwarded-For': `198.51.100.${String(index + 1)}`,
+        'X-Real-IP': `203.0.113.${String(index + 1)}`,
+        Forwarded: `for=192.0.2.${String(index + 1)}`,
+        'CF-Connecting-IP': `198.51.100.${String(index + 1)}`,
+      });
 
       for (let count = 0; count < 60; count += 1) {
-        expect((await post(app, '/auth/token', validBody, headers)).status).toBe(200);
+        expect((await post(app, '/auth/token', validBody, spoofedHeaders(count))).status).toBe(200);
       }
-      expect(
-        (await post(app, '/auth/token', validBody, { 'X-Forwarded-For': '203.0.113.20' })).status,
-      ).toBe(429);
+
+      for (let count = 0; count < 120; count += 1) {
+        expect((await post(app, '/auth/revoke', revokeBody, spoofedHeaders(count))).status).toBe(
+          200,
+        );
+      }
+
+      const tokenDenied = await post(app, '/auth/token', validBody, spoofedHeaders(60));
+      expect(tokenDenied.status).toBe(429);
+      expect(tokenDenied.headers.get('retry-after')).toBe('600');
+      expect(await tokenDenied.json()).toEqual({ error: 'rate_limited' });
+
+      const revokeDenied = await post(app, '/auth/revoke', revokeBody, spoofedHeaders(120));
+      expect(revokeDenied.status).toBe(429);
+      expect(revokeDenied.headers.get('retry-after')).toBe('600');
+      expect(await revokeDenied.json()).toEqual({ error: 'rate_limited' });
+      expect(fetchImpl).toHaveBeenCalledTimes(180);
     });
   });
 
