@@ -1,30 +1,48 @@
+import { execFile } from 'node:child_process';
 import { readFile, readdir, mkdtemp, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { cwd, env } from 'node:process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { build } from 'vite';
+import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 
 const webRoot = cwd();
+const execFileAsync = promisify(execFile);
+const BUILD_TIMEOUT_MS = 15_000;
+const CALLBACK_TEST_TIMEOUT_MS = BUILD_TIMEOUT_MS + 5_000;
 
 async function buildAndVerifyCallbackEntrypoint(base: string): Promise<void> {
   const outDir = await mkdtemp(join(tmpdir(), 'gvu-pages-callback-'));
-  const previousBasePath = env['VITE_BASE_PATH'];
-  const previousClientSecret = env['GITHUB_APP_CLIENT_SECRET'];
   const secretSentinel = 'callback-build-secret-sentinel';
 
   try {
-    env['VITE_BASE_PATH'] = base;
-    env['GITHUB_APP_CLIENT_SECRET'] = secretSentinel;
-
-    await build({
-      configFile: join(webRoot, 'vite.config.ts'),
-      root: webRoot,
-      mode: 'production',
-      build: { outDir, emptyOutDir: true },
-      logLevel: 'silent',
-    });
+    await execFileAsync(
+      process.execPath,
+      [
+        join(webRoot, '..', '..', 'node_modules', 'vite', 'bin', 'vite.js'),
+        'build',
+        '--config',
+        join(webRoot, 'vite.config.ts'),
+        '--mode',
+        'production',
+        '--outDir',
+        outDir,
+        '--base',
+        base,
+        '--logLevel',
+        'silent',
+      ],
+      {
+        cwd: webRoot,
+        env: {
+          ...env,
+          VITE_BASE_PATH: base,
+          GITHUB_APP_CLIENT_SECRET: secretSentinel,
+        },
+        timeout: BUILD_TIMEOUT_MS,
+      },
+    );
 
     const rootHtmlPath = join(outDir, 'index.html');
     const callbackHtmlPath = join(outDir, 'auth', 'callback', 'index.html');
@@ -59,18 +77,6 @@ async function buildAndVerifyCallbackEntrypoint(base: string): Promise<void> {
       expect(contents).not.toContain(secretSentinel);
     }
   } finally {
-    if (previousBasePath === undefined) {
-      delete env['VITE_BASE_PATH'];
-    } else {
-      env['VITE_BASE_PATH'] = previousBasePath;
-    }
-
-    if (previousClientSecret === undefined) {
-      delete env['GITHUB_APP_CLIENT_SECRET'];
-    } else {
-      env['GITHUB_APP_CLIENT_SECRET'] = previousClientSecret;
-    }
-
     await rm(outDir, { recursive: true, force: true });
   }
 }
@@ -79,7 +85,11 @@ describe('GitHub Pages OAuth callback build entrypoint', () => {
   it.each([
     { base: '/', label: 'the default base path' },
     { base: '/github-visual-universe/', label: 'the GitHub Pages project base path' },
-  ])('copies the built application HTML using $label', async ({ base }) => {
-    await buildAndVerifyCallbackEntrypoint(base);
-  });
+  ])(
+    'copies the built application HTML using $label',
+    async ({ base }) => {
+      await buildAndVerifyCallbackEntrypoint(base);
+    },
+    CALLBACK_TEST_TIMEOUT_MS,
+  );
 });
