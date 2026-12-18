@@ -41,6 +41,7 @@ npm ci           # installs all workspaces from the lockfile
 | `npm run lint`           | ESLint (type-aware)                                                         |
 | `npm run typecheck`      | `tsc` in every workspace                                                    |
 | `npm test`               | Vitest in every workspace, then the offline spike-harness tests             |
+| `npm run test:coverage`  | Web coverage report and evidence-based thresholds                           |
 | `npm run test:spikes`    | Only the offline spike-harness tests (no credentials, no internet)          |
 | `npm run build`          | Build shared, API and web                                                   |
 | `npm run licenses:check` | Fail on unreviewed dependency licenses                                      |

@@ -14,21 +14,21 @@ differ. `PRIVACY.md`, `SECURITY.md` and the Phase 0 assessment have been aligned
 | `packages/shared` (contracts)      | ✅ `/health`, auth-broker and GitHub response schemas (Zod, lenient optional fields)                                                                                                                                   |
 | `apps/api` (Hono)                  | ✅ `GET /health`, `POST /auth/token`, `POST /auth/revoke`                                                                                                                                                              |
 | `apps/web` (React + Vite)          | ✅ Sign-in (PKCE), Overview dashboard, Architecture view, Activity view, Disconnect; build-time CSP                                                                                                                    |
-| CI checks                          | ✅ Implemented (not yet run on GitHub)                                                                                                                                                                                 |
+| CI checks                          | ✅ Implemented and run on GitHub                                                                                                                                                                                       |
 | Authentication design              | ✅ Decided (ADR 0001, amended after Phase 2)                                                                                                                                                                           |
 | GitHub authorization spike harness | ✅ Prepared, offline-tested. Only the anonymous checks `ANON-01` to `ANON-03` have been run live; **no account-dependent check has**.                                                                                  |
 | GitHub App registration            | 🟡 Reported by the maintainer as created and installed, with credentials kept locally. Not verifiable from the repository.                                                                                             |
 | Auth broker + sign-in (PKCE)       | ✅ Implemented and mock-tested. 🟡 Live use is **maintainer-reported only** (not reproducible from the repository); token revocation is not verified live. See [Known gaps](#known-gaps).                              |
 | GitHub data layer (read-only)      | 🟡 Repository discovery, `GET /user`, branch head and file tree, commit, branch, pull request and issue lists (mock-tested; commits, branches, and PRs also reported working locally); remaining features are planned. |
 | Visualizations                     | 🟡 Overview, language chart, file-tree architecture, a per-repository activity timeline, history graph, pull request and issue lists done; the rest (Phases 7–10)                                                      |
-| Deployment (Pages + Render)        | ⏳ Planned (Phase 11)                                                                                                                                                                                                  |
+| Deployment (Pages + Render)        | ✅ Frontend on GitHub Pages and staging API on Render; broader live verification remains limited                                                                                                                       |
 
 ## Repository layout
 
 ```
 .
 ├── apps/
-│   ├── api/            # Hono API (future stateless auth broker). Deploys to Render Free.
+│   ├── api/            # Hono API and stateless auth broker. Deploys to Render Free.
 │   └── web/            # React + Vite SPA. Deploys to GitHub Pages.
 ├── packages/
 │   └── shared/         # Zod schemas and types shared by web and api (compiled to dist/)
@@ -100,9 +100,9 @@ Notes:
 
 - Always pass `redirect_uri` explicitly, built from the app's own origin and base path.
 - `http://127.0.0.1:5173/...` is a possible extra dev callback, **unverified** for GitHub Apps (U5).
-- The callback and install-complete paths are planned as real static pages so GitHub's redirect gets
-  an HTTP 200. The router decision (`HashRouter` or a fallback) is still pending.
-- The production hostname casing and query preservation are unverified until Pages is enabled (U11).
+- The Vite build copies `index.html` to `auth/callback/index.html`, so GitHub's callback redirect
+  receives the application entrypoint with an HTTP 200. The GitHub Pages workflow also smoke-tests
+  the callback route after deployment.
 
 ### What the broker and the browser each see
 
@@ -183,13 +183,16 @@ Because the risk cannot be removed, preventing script injection is mandatory (se
 
 - Hono app factory `createApp({ allowedOrigins, version })` in `src/app.ts` (testable via
   `app.request`), server bootstrap in `src/index.ts`.
-- `GET /health` → `{ status: "ok", service: "gvu-api", version }` with `Cache-Control: no-store`.
+- `GET /health` → `{ status: "ok", service: "gvu-api", version, auth }` with
+  `Cache-Control: no-store`. `auth` is `"configured"` or `"disabled"`; it never exposes credentials.
 - Security headers via `hono/secure-headers`; CORS is an **exact-match origin allow-list**
   (wildcards, paths and trailing slashes are rejected at startup); only `GET`/`OPTIONS` are
   advertised. Errors return generic JSON (no internals leaked).
 - Config (`src/config.ts`): `PORT` (default 8787), `HOST` (default `127.0.0.1`; use `0.0.0.0` on
-  Render), `ALLOWED_ORIGINS`. Graceful shutdown on `SIGTERM`/`SIGINT`. The commented
-  `GITHUB_APP_CLIENT_ID` / `GITHUB_APP_CLIENT_SECRET` entries in `.env.example` are placeholders only.
+  Render), `ALLOWED_ORIGINS`. Both `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_CLIENT_SECRET` must be
+  present together; neither is an intentionally disabled state, and a partial pair is rejected at
+  startup. Graceful shutdown uses `SIGTERM`/`SIGINT`. The commented credential entries in
+  `.env.example` are placeholders only.
 - Dev: `tsx watch`; production: `tsc` → `node dist/index.js`.
 - **Auth broker (Phase 3).** `POST /auth/token` exchanges the code (plus PKCE verifier) and returns
   only `{ access_token, expires_in }`; the refresh token is discarded. `POST /auth/revoke` asks GitHub
@@ -197,9 +200,9 @@ Because the risk cannot be removed, preventing script injection is mandatory (se
   any other outcome is a 502 `revocation_not_confirmed`. Both require an allow-listed `Origin`, a JSON
   content type and a body of at most 4 KB, and validate input with the shared schemas. The
   `redirect_uri` must exactly equal an entry of `ALLOWED_REDIRECT_URIS` (no normalization, no
-  wildcards). The API starts without `GITHUB_APP_CLIENT_ID` / `GITHUB_APP_CLIENT_SECRET`; `/auth/*`
-  then answers a generic 503. Logs contain only fixed reason strings, never request or response
-  content. There is no database and nothing is stored.
+  wildcards). When both credentials are absent, the API intentionally starts with auth disabled and
+  `/auth/*` answers a generic 503. A partial credential pair is rejected. Logs contain only fixed
+  reason strings, never request or response content. There is no database and nothing is stored.
 
 ### `apps/web`
 
@@ -542,9 +545,6 @@ Because the risk cannot be removed, preventing script injection is mandatory (se
   endpoint's fallback bucket, so one caller can exhaust it; counters reset when the process
   restarts. No client IP is used, and forwarded headers are not trusted as rate-limit identities.
   Per-client limits require a separately verified identity source.
-- GitHub Pages serves static files, so the production callback
-  (`.../github-visual-universe/auth/callback/`) needs a real `auth/callback/index.html` (or a
-  `404.html` fallback) before deployment. This is deployment work that has not been done.
 - **Live verification status.** Terms: _recorded live evidence_ is in this repository;
   _maintainer-reported_ means the maintainer says it was done and the repository cannot reproduce or
   confirm it; _mock-tested_ means automated tests with fake GitHub responses, which show the code

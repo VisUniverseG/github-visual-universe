@@ -6,7 +6,7 @@ import { readVersion } from './version.js';
 const config = loadConfig(process.env);
 const app = createApp({
   allowedOrigins: config.allowedOrigins,
-  version: readVersion(),
+  version: readVersion(process.env),
   auth: config.auth,
 });
 

@@ -13,7 +13,8 @@ An open-source, personal GitHub intelligence platform for visually exploring rep
 > Issues view has been manually verified to load in a local browser. Broader live verification of
 > pagination, error handling, and responsive behavior remains limited. Deeper
 > visualizations (a pull request graph,
-> an issue graph, workflows) are **not implemented yet**, and nothing is deployed.
+> an issue graph, workflows) are **not implemented yet**. The frontend is deployed to GitHub Pages
+> and the staging API is deployed to Render; broader live verification remains limited.
 
 ## Vision
 
@@ -43,9 +44,17 @@ the right visualization for each feature:
 | Path              | Purpose                                                                                                  |
 | ----------------- | -------------------------------------------------------------------------------------------------------- |
 | `apps/web`        | React + Vite single-page app (target: GitHub Pages)                                                      |
-| `apps/api`        | Hono API, future stateless auth broker (target: Render Free)                                             |
+| `apps/api`        | Hono API and stateless auth broker (target: Render Free)                                                 |
 | `packages/shared` | Zod schemas and types shared by web and API                                                              |
 | `docs/`           | [Architecture](./docs/ARCHITECTURE.md), [Phase 0 assessment](./docs/phase-0-assessment.md), ADRs, spikes |
+
+## Live deployments
+
+- Frontend: [GitHub Pages](https://visuniverseg.github.io/github-visual-universe/)
+- Staging API: [Render health endpoint](https://gvu-api-staging.onrender.com/health)
+
+These URLs are deployed staging endpoints. They do not by themselves establish production
+readiness or verify every OAuth/account-dependent workflow.
 
 ## Quick start
 

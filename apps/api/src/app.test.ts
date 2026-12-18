@@ -11,11 +11,30 @@ describe('GET /health', () => {
     expect(res.headers.get('cache-control')).toBe('no-store');
     const parsed = healthResponseSchema.parse(await res.json());
     expect(parsed.version).toBe('1.2.3');
+    expect(parsed.auth).toBe('disabled');
   });
 
   it('sets security headers', async () => {
     const res = await app.request('/health');
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+
+  describe('authentication readiness', () => {
+    it('reports configured authentication without exposing credentials', async () => {
+      const configured = createApp({
+        allowedOrigins: ['http://localhost:5173'],
+        version: '1.2.3',
+        auth: {
+          clientId: 'test-client-id',
+          clientSecret: 'test-client-secret',
+          allowedRedirectUris: ['http://localhost:5173/auth/callback'],
+        },
+      });
+      const res = await configured.request('/health');
+      const parsed = healthResponseSchema.parse(await res.json());
+      expect(parsed.auth).toBe('configured');
+      expect(JSON.stringify(parsed)).not.toContain('test-client-secret');
+    });
   });
 });
 

@@ -94,15 +94,20 @@ export function parseAllowedRedirectUris(raw: string | undefined): readonly stri
 const CREDENTIAL_PATTERN = /^[\x21-\x7e]+$/; // printable ASCII, no whitespace
 
 /**
- * Reads the GitHub App credentials. Returns `null` (never throws) when either value is
- * missing, so the API can start without them. Error messages never contain the values.
+ * Reads the GitHub App credentials. Returns `null` when both values are absent, so the API can
+ * start without auth. A partial pair is invalid and throws; error messages never contain values.
  */
 function loadAuthConfig(env: Record<string, string | undefined>): AuthConfig | null {
   // Validated even when credentials are absent, so a typo is caught early.
   const allowedRedirectUris = parseAllowedRedirectUris(env['ALLOWED_REDIRECT_URIS']);
   const clientId = env['GITHUB_APP_CLIENT_ID']?.trim() ?? '';
   const clientSecret = env['GITHUB_APP_CLIENT_SECRET']?.trim() ?? '';
-  if (clientId === '' || clientSecret === '') return null;
+  if (clientId === '' && clientSecret === '') return null;
+  if (clientId === '' || clientSecret === '') {
+    throw new Error(
+      'GITHUB_APP_CLIENT_ID and GITHUB_APP_CLIENT_SECRET must be configured together',
+    );
+  }
   if (!CREDENTIAL_PATTERN.test(clientId) || !CREDENTIAL_PATTERN.test(clientSecret)) {
     throw new Error('GITHUB_APP_CLIENT_ID and GITHUB_APP_CLIENT_SECRET must be printable ASCII');
   }

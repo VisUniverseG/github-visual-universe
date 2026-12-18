@@ -55,9 +55,11 @@ describe('GitHub App credentials (loadConfig)', () => {
     expect(loadConfig({ GITHUB_APP_CLIENT_ID: '', GITHUB_APP_CLIENT_SECRET: '' }).auth).toBeNull();
   });
 
-  it('treats a half-configured pair as missing', () => {
-    expect(loadConfig({ GITHUB_APP_CLIENT_ID: FAKE_ID }).auth).toBeNull();
-    expect(loadConfig({ GITHUB_APP_CLIENT_SECRET: FAKE_SECRET }).auth).toBeNull();
+  it('rejects a half-configured credential pair', () => {
+    expect(() => loadConfig({ GITHUB_APP_CLIENT_ID: FAKE_ID })).toThrow(/configured together/);
+    expect(() => loadConfig({ GITHUB_APP_CLIENT_SECRET: FAKE_SECRET })).toThrow(
+      /configured together/,
+    );
   });
 
   it('loads both values and defaults the redirect URI to the local callback', () => {

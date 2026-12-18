@@ -21,6 +21,7 @@
     "dev:web": "npm run build:shared && npm run dev -w @gvu/web",
     "typecheck": "npm run build:shared && npm run typecheck --workspaces --if-present",
     "test": "npm run build:shared && npm run test --workspaces --if-present && npm run test:spikes",
+    "test:coverage": "npm run build:shared && npm run test:coverage -w @gvu/web",
     "test:spikes": "node --test \"scripts/spikes/github-auth/test/*.test.mjs\"",
     "lint": "npm run build:shared && eslint .",
     "format": "prettier --write .",
@@ -32,6 +33,7 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "24.19.2",
+    "@vitest/coverage-v8": "5.0.5",
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.13.0",

@@ -81,7 +81,7 @@ export async function beginAuthorization(
   const prewarm =
     deps.prewarm ??
     (async (apiBaseUrl: string) => {
-      await fetchApiHealth(apiBaseUrl, AbortSignal.timeout(PREWARM_TIMEOUT_MS));
+      await fetchApiHealth(apiBaseUrl, undefined, PREWARM_TIMEOUT_MS);
     });
   const navigate = deps.navigate ?? ((url: string) => window.location.assign(url));
 
