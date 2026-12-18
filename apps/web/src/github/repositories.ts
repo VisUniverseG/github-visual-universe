@@ -163,7 +163,12 @@ async function listInstallationIds(token: string, signal?: AbortSignal): Promise
     if (ids.size > expectedTotal) {
       throw new InstallationDiscoveryError(new GitHubApiError('invalid_response'));
     }
-    if (ids.size === expectedTotal) return [...ids];
+    if (ids.size === expectedTotal) {
+      if (result.nextUrl !== null) {
+        throw new InstallationDiscoveryError(new GitHubApiError('invalid_response'));
+      }
+      return [...ids];
+    }
     if (result.nextUrl === null || ids.size === previousCount) {
       throw new InstallationDiscoveryError(new GitHubApiError('invalid_response'));
     }
