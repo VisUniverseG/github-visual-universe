@@ -112,6 +112,25 @@ describe('loadRepositoryPage', () => {
     ).toHaveLength(1);
   });
 
+  it('rejects a next link when total_count is already reached', async () => {
+    const net = createFakeFetch({
+      [`GET ${GH}/user/installations`]: installationPage(
+        [1],
+        1,
+        `${GH}/user/installations?per_page=100&page=2`,
+      ),
+    });
+    vi.stubGlobal('fetch', net.fetch);
+
+    await expect(loadRepositoryPage(TEST_TOKEN, null)).rejects.toMatchObject({
+      kind: 'invalid_response',
+      name: 'InstallationDiscoveryError',
+    });
+    expect(
+      net.requests.filter((request) => request.url.pathname === '/user/installations'),
+    ).toHaveLength(1);
+  });
+
   it('follows the next link when there are more than 100 installations', async () => {
     const net = createFakeFetch({
       [`GET ${GH}/user/installations`]: paginatedInstallations(101),
