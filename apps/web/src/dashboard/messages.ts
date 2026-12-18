@@ -1,4 +1,5 @@
 import { GitHubApiError } from '../github/client.ts';
+import { InstallationDiscoveryError } from '../github/repositories.ts';
 
 /** Fixed, user-facing strings. Nothing from GitHub's responses is ever echoed into them. */
 export const REPOSITORY_MESSAGES = {
@@ -14,6 +15,13 @@ export const REPOSITORY_MESSAGES = {
 } as const;
 
 export function describeGitHubError(error: unknown, now: number = Date.now()): string {
+  if (error instanceof InstallationDiscoveryError) {
+    const cause =
+      error.originalError instanceof GitHubApiError
+        ? describeGitHubError(error.originalError, now)
+        : REPOSITORY_MESSAGES.generic;
+    return `Could not finish discovering GitHub App installations. No repository results are shown as complete. ${cause}`;
+  }
   if (error instanceof GitHubApiError) {
     if (error.kind === 'rate_limited') {
       if (error.resetAt !== undefined && error.resetAt > now) {

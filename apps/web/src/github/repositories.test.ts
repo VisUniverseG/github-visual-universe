@@ -14,11 +14,31 @@ afterEach(() => {
 });
 
 function installations(...ids: number[]): Handler {
+  return installationPage(ids, ids.length);
+}
+
+function installationPage(ids: readonly number[], totalCount: number, nextPage?: string): Handler {
   return () =>
-    Response.json({
-      total_count: ids.length,
-      installations: ids.map((id) => ({ id, account: { login: `acct-${String(id)}` } })),
-    });
+    Response.json(
+      {
+        total_count: totalCount,
+        installations: ids.map((id) => ({ id, account: { login: `acct-${String(id)}` } })),
+      },
+      nextPage ? { headers: { Link: `<${nextPage}>; rel="next"` } } : {},
+    );
+}
+
+function paginatedInstallations(count: number): Handler {
+  const ids = Array.from({ length: count }, (_unused, index) => index + 1);
+  return (request) => {
+    const page = Number(request.url.searchParams.get('page') ?? 1);
+    const start = (page - 1) * 100;
+    const nextPage =
+      start + 100 < count
+        ? `${GH}/user/installations?per_page=100&page=${String(page + 1)}`
+        : undefined;
+    return installationPage(ids.slice(start, start + 100), count, nextPage)(request);
+  };
 }
 
 function repos(list: Record<string, unknown>[], nextPage?: string): Handler {
@@ -73,6 +93,167 @@ describe('loadRepositoryPage', () => {
       items: [],
       skipped: 0,
       cursor: null,
+    });
+  });
+
+  it('finishes at exactly 100 installations without requesting an extra page', async () => {
+    const net = createFakeFetch({
+      [`GET ${GH}/user/installations`]: paginatedInstallations(100),
+      [`GET ${GH}/user/installations/1/repositories`]: repos([fakeRepo(1, 'first')]),
+    });
+    vi.stubGlobal('fetch', net.fetch);
+
+    const page = await loadRepositoryPage(TEST_TOKEN, null);
+
+    expect(page.items.map((item) => item.name)).toEqual(['first']);
+    expect(page.cursor?.remainingInstallations).toHaveLength(99);
+    expect(
+      net.requests.filter((request) => request.url.pathname === '/user/installations'),
+    ).toHaveLength(1);
+  });
+
+  it('follows the next link when there are more than 100 installations', async () => {
+    const net = createFakeFetch({
+      [`GET ${GH}/user/installations`]: paginatedInstallations(101),
+      [`GET ${GH}/user/installations/1/repositories`]: repos([fakeRepo(1, 'first')]),
+    });
+    vi.stubGlobal('fetch', net.fetch);
+
+    const page = await loadRepositoryPage(TEST_TOKEN, null);
+
+    expect(page.items.map((item) => item.name)).toEqual(['first']);
+    expect(page.cursor?.remainingInstallations).toHaveLength(100);
+    expect(
+      net.requests
+        .filter((request) => request.url.pathname === '/user/installations')
+        .map((request) => request.url.searchParams.get('page') ?? '1'),
+    ).toEqual(['1', '2']);
+  });
+
+  it('discovers more than 1,000 installations across every linked page', async () => {
+    const net = createFakeFetch({
+      [`GET ${GH}/user/installations`]: paginatedInstallations(1001),
+      [`GET ${GH}/user/installations/1/repositories`]: repos([fakeRepo(1, 'first')]),
+    });
+    vi.stubGlobal('fetch', net.fetch);
+
+    const page = await loadRepositoryPage(TEST_TOKEN, null);
+
+    expect(page.items.map((item) => item.name)).toEqual(['first']);
+    expect(page.cursor?.remainingInstallations).toHaveLength(1000);
+    const installationRequests = net.requests.filter(
+      (request) => request.url.pathname === '/user/installations',
+    );
+    expect(installationRequests).toHaveLength(11);
+    expect(installationRequests.at(-1)?.url.searchParams.get('page')).toBe('11');
+  });
+
+  it('deduplicates installation IDs across pages', async () => {
+    const firstPageIds = Array.from({ length: 100 }, (_unused, index) => index + 1);
+    const net = createFakeFetch({
+      [`GET ${GH}/user/installations`]: (request) =>
+        request.url.searchParams.get('page') === '2'
+          ? installationPage([100, 101], 101)(request)
+          : installationPage(
+              firstPageIds,
+              101,
+              `${GH}/user/installations?per_page=100&page=2`,
+            )(request),
+      [`GET ${GH}/user/installations/1/repositories`]: repos([fakeRepo(1, 'first')]),
+    });
+    vi.stubGlobal('fetch', net.fetch);
+
+    const page = await loadRepositoryPage(TEST_TOKEN, null);
+    const remaining = page.cursor?.remainingInstallations ?? [];
+
+    expect(remaining).toHaveLength(100);
+    expect(new Set(remaining).size).toBe(100);
+    expect(remaining).toContain(101);
+  });
+
+  it('rejects an empty final page when total_count says installations are still missing', async () => {
+    const net = createFakeFetch({
+      [`GET ${GH}/user/installations`]: (request) =>
+        request.url.searchParams.get('page') === '2'
+          ? installationPage([], 2)(request)
+          : installationPage([1], 2, `${GH}/user/installations?per_page=100&page=2`)(request),
+    });
+    vi.stubGlobal('fetch', net.fetch);
+
+    await expect(loadRepositoryPage(TEST_TOKEN, null)).rejects.toMatchObject({
+      kind: 'invalid_response',
+      name: 'InstallationDiscoveryError',
+    });
+    expect(
+      net.requests.filter((request) => request.url.pathname === '/user/installations'),
+    ).toHaveLength(2);
+  });
+
+  it('stops if a pagination link repeats instead of looping forever', async () => {
+    const repeatedPage = `${GH}/user/installations?per_page=100&page=2`;
+    const net = createFakeFetch({
+      [`GET ${GH}/user/installations`]: (request) =>
+        request.url.searchParams.get('page') === '2'
+          ? installationPage([2], 3, repeatedPage)(request)
+          : installationPage([1], 3, repeatedPage)(request),
+    });
+    vi.stubGlobal('fetch', net.fetch);
+
+    await expect(loadRepositoryPage(TEST_TOKEN, null)).rejects.toMatchObject({
+      kind: 'invalid_response',
+      name: 'InstallationDiscoveryError',
+    });
+    expect(
+      net.requests.filter((request) => request.url.pathname === '/user/installations'),
+    ).toHaveLength(2);
+  });
+
+  it('preserves rate-limit errors encountered during installation pagination', async () => {
+    const net = createFakeFetch({
+      [`GET ${GH}/user/installations`]: (request) =>
+        request.url.searchParams.get('page') === '2'
+          ? new Response('{}', {
+              status: 403,
+              headers: { 'x-ratelimit-remaining': '0' },
+            })
+          : installationPage([1], 2, `${GH}/user/installations?per_page=100&page=2`)(request),
+    });
+    vi.stubGlobal('fetch', net.fetch);
+
+    await expect(loadRepositoryPage(TEST_TOKEN, null)).rejects.toMatchObject({
+      kind: 'rate_limited',
+      name: 'InstallationDiscoveryError',
+    });
+  });
+
+  it('surfaces GitHub HTTP errors encountered during installation pagination', async () => {
+    const net = createFakeFetch({
+      [`GET ${GH}/user/installations`]: (request) =>
+        request.url.searchParams.get('page') === '2'
+          ? new Response('{}', { status: 500 })
+          : installationPage([1], 2, `${GH}/user/installations?per_page=100&page=2`)(request),
+    });
+    vi.stubGlobal('fetch', net.fetch);
+
+    await expect(loadRepositoryPage(TEST_TOKEN, null)).rejects.toMatchObject({
+      kind: 'http',
+      status: 500,
+      name: 'InstallationDiscoveryError',
+    });
+  });
+
+  it('preserves network errors encountered during installation pagination', async () => {
+    const net = createFakeFetch({
+      [`GET ${GH}/user/installations`]: (request) =>
+        request.url.searchParams.get('page') === '2'
+          ? Promise.reject(new TypeError('network unavailable'))
+          : installationPage([1], 2, `${GH}/user/installations?per_page=100&page=2`)(request),
+    });
+    vi.stubGlobal('fetch', net.fetch);
+
+    await expect(loadRepositoryPage(TEST_TOKEN, null)).rejects.toMatchObject({
+      kind: 'network',
+      name: 'InstallationDiscoveryError',
     });
   });
 

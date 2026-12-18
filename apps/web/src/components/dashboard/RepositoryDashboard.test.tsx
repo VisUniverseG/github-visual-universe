@@ -191,13 +191,13 @@ describe('overview statistics', () => {
     expect(screen.queryByText(/Loading repositories/)).toBeNull();
   });
 
-  it('shows the loading state before any repository has arrived', () => {
+  it('identifies installation discovery before repositories have arrived', () => {
     setup(
       accountRoutes({
         [`GET ${GH}/user/installations`]: () => new Promise<Response>(() => undefined),
       }),
     );
-    expect(screen.getByText('Loading repositories…')).toBeTruthy();
+    expect(screen.getByText('Discovering GitHub App installations…')).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Overview' })).toBeNull();
   });
 });
@@ -583,6 +583,39 @@ describe('failures and partial data', () => {
     failing = false;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Complete · 1 repository')).toBeTruthy();
+  });
+
+  it('labels failed installation discovery incomplete and restarts it on retry', async () => {
+    let failing = true;
+    const { net } = setup(
+      accountRoutes({
+        [`GET ${GH}/user/installations`]: (request) =>
+          request.url.searchParams.get('page') === '2'
+            ? failing
+              ? new Response('{}', { status: 500 })
+              : Response.json({ total_count: 2, installations: [{ id: 8 }] })
+            : Response.json(
+                { total_count: 2, installations: [{ id: 7 }] },
+                {
+                  headers: {
+                    Link: `<${GH}/user/installations?per_page=100&page=2>; rel="next"`,
+                  },
+                },
+              ),
+      }),
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Could not finish discovering GitHub App installations');
+    expect(alert.textContent).toContain(REPOSITORY_MESSAGES.generic);
+    expect(screen.queryByRole('region', { name: 'Overview' })).toBeNull();
+    expect(net.requests.some((request) => request.url.pathname.endsWith('/repositories'))).toBe(
+      false,
+    );
+
+    failing = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Complete · 6 repositories')).toBeTruthy();
   });
 
   it('tells the user about unreadable entries and does not call the figures complete', async () => {

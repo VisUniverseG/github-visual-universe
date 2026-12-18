@@ -4,7 +4,7 @@ import {
   type GitHubInstallationsResponse,
   type GitHubRepository,
 } from '@gvu/shared';
-import { githubGet, type GitHubPage } from './client.ts';
+import { GITHUB_API_ORIGIN, githubGet, GitHubApiError, type GitHubPage } from './client.ts';
 
 /**
  * Repository discovery through the GitHub App installation endpoints:
@@ -15,7 +15,6 @@ import { githubGet, type GitHubPage } from './client.ts';
  */
 
 const PAGE_SIZE = 100;
-const MAX_INSTALLATION_PAGES = 10;
 /** Guards against an endless loop of empty pages. */
 const MAX_EMPTY_HOPS = 50;
 
@@ -67,6 +66,21 @@ export interface RepositoryPage {
   readonly cursor: RepositoryCursor | null;
 }
 
+export class InstallationDiscoveryError extends GitHubApiError {
+  readonly originalError: unknown;
+
+  constructor(error: unknown) {
+    const apiError =
+      error instanceof GitHubApiError ? error : new GitHubApiError('invalid_response');
+    super(apiError.kind, {
+      ...(apiError.status === undefined ? {} : { status: apiError.status }),
+      ...(apiError.resetAt === undefined ? {} : { resetAt: apiError.resetAt }),
+    });
+    this.name = 'InstallationDiscoveryError';
+    this.originalError = error;
+  }
+}
+
 export function safeGitHubHtmlUrl(value: string): string | null {
   try {
     const url = new URL(value);
@@ -113,19 +127,50 @@ export function toRepositoryItem(repo: GitHubRepository): RepositoryItem {
 }
 
 async function listInstallationIds(token: string, signal?: AbortSignal): Promise<number[]> {
-  const ids: number[] = [];
-  let next: string | null = `/user/installations?per_page=${String(PAGE_SIZE)}`;
-  for (let page = 0; next !== null && page < MAX_INSTALLATION_PAGES; page += 1) {
-    const result: GitHubPage<GitHubInstallationsResponse> = await githubGet(
-      next,
-      token,
-      (json) => githubInstallationsResponseSchema.parse(json),
-      signal,
-    );
-    ids.push(...result.data.installations.map((installation) => installation.id));
+  const ids = new Set<number>();
+  const visited = new Set<string>();
+  let next: string | null = `${GITHUB_API_ORIGIN}/user/installations?per_page=${String(PAGE_SIZE)}`;
+  let expectedTotal: number | null = null;
+
+  while (next !== null) {
+    if (visited.has(next)) {
+      throw new InstallationDiscoveryError(new GitHubApiError('invalid_response'));
+    }
+    visited.add(next);
+
+    let result: GitHubPage<GitHubInstallationsResponse>;
+    try {
+      result = await githubGet(
+        next,
+        token,
+        (json) => githubInstallationsResponseSchema.parse(json),
+        signal,
+      );
+    } catch (error) {
+      throw new InstallationDiscoveryError(error);
+    }
+
+    const total = result.data.total_count;
+    if (expectedTotal === null) expectedTotal = total;
+    else if (total !== expectedTotal) {
+      throw new InstallationDiscoveryError(new GitHubApiError('invalid_response'));
+    }
+
+    const previousCount = ids.size;
+    for (const installation of result.data.installations) {
+      ids.add(installation.id);
+    }
+    if (ids.size > expectedTotal) {
+      throw new InstallationDiscoveryError(new GitHubApiError('invalid_response'));
+    }
+    if (ids.size === expectedTotal) return [...ids];
+    if (result.nextUrl === null || ids.size === previousCount) {
+      throw new InstallationDiscoveryError(new GitHubApiError('invalid_response'));
+    }
     next = result.nextUrl;
   }
-  return ids;
+
+  throw new InstallationDiscoveryError(new GitHubApiError('invalid_response'));
 }
 
 /**
