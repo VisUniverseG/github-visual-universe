@@ -23,9 +23,11 @@ export function DataStatus({ data, viewer, onRetry, onLoadMore, onRetryViewer }:
     <div className="data-status">
       {data.phase === 'loading' && (
         <p role="status" className="loading">
-          {loaded === 0
-            ? 'Loading repositories…'
-            : `Loading repositories… ${formatCount(loaded)} loaded so far`}
+          {data.discoveringInstallations
+            ? 'Discovering GitHub App installations…'
+            : loaded === 0
+              ? 'Loading repositories…'
+              : `Loading repositories… ${formatCount(loaded)} loaded so far`}
         </p>
       )}
 

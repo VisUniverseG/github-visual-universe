@@ -22,6 +22,7 @@ export type DatasetPhase = 'loading' | 'complete' | 'capped' | 'error';
 export interface DatasetState {
   readonly items: readonly RepositoryItem[];
   readonly cursor: RepositoryCursor | null;
+  readonly discoveringInstallations: boolean;
   /** Entries GitHub sent that could not be read. */
   readonly skipped: number;
   /** Repository pages loaded so far. */
@@ -38,6 +39,7 @@ export type ViewerState =
 const INITIAL: DatasetState = {
   items: [],
   cursor: null,
+  discoveringInstallations: true,
   skipped: 0,
   pages: 0,
   phase: 'loading',
@@ -90,6 +92,7 @@ export function useRepositoryDataset(accessToken: string, onUnauthorized: () => 
             return {
               items: mergeItems(base.items, result.items),
               cursor: result.cursor,
+              discoveringInstallations: false,
               skipped: base.skipped + result.skipped,
               pages: base.pages + 1,
               phase: result.cursor === null ? 'complete' : 'loading',
@@ -136,7 +139,12 @@ export function useRepositoryDataset(accessToken: string, onUnauthorized: () => 
 
   /** Continue after an error: keeps what was loaded, or starts over if nothing was. */
   const retry = () => {
-    setData((previous) => ({ ...previous, phase: 'loading', errorText: null }));
+    setData((previous) => ({
+      ...previous,
+      discoveringInstallations: data.pages === 0,
+      phase: 'loading',
+      errorText: null,
+    }));
     setRequest((current) => ({
       cursor: data.cursor,
       reset: data.pages === 0,
@@ -146,7 +154,11 @@ export function useRepositoryDataset(accessToken: string, onUnauthorized: () => 
 
   /** Continue after the safety cap: loads up to another batch of pages. */
   const loadMore = () => {
-    setData((previous) => ({ ...previous, phase: 'loading' }));
+    setData((previous) => ({
+      ...previous,
+      discoveringInstallations: false,
+      phase: 'loading',
+    }));
     setRequest((current) => ({ cursor: data.cursor, reset: false, attempt: current.attempt + 1 }));
   };
 
