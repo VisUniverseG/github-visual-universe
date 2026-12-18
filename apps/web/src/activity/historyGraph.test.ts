@@ -747,13 +747,19 @@ describe('invariants on generated histories', () => {
       return { seed, commits, graph: buildHistoryGraph(commits) };
     });
 
-    it('draws only edges that the source commit and the target commit agree on', () => {
-      for (const { commits, graph } of graphs) expectTruthfulEdges(commits, graph);
-    });
+    it.each(graphs)(
+      'draws only edges that the source commit and the target commit agree on (seed $seed)',
+      ({ commits, graph }) => {
+        expectTruthfulEdges(commits, graph);
+      },
+    );
 
-    it('accounts for every parent entry exactly once', () => {
-      for (const { commits, graph } of graphs) expectConservedLinks(commits, graph);
-    });
+    it.each(graphs)(
+      'accounts for every parent entry exactly once (seed $seed)',
+      ({ commits, graph }) => {
+        expectConservedLinks(commits, graph);
+      },
+    );
 
     it('is not vacuous: the generator really produces what the profile is about', () => {
       const sum = (pick: (graph: (typeof graphs)[number]['graph']) => number) =>
