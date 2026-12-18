@@ -48,7 +48,12 @@ export function createApp(options: AppOptions): Hono {
   );
 
   app.get('/health', (c) => {
-    const body: HealthResponse = { status: 'ok', service: SERVICE_NAME, version: options.version };
+    const body: HealthResponse = {
+      status: 'ok',
+      service: SERVICE_NAME,
+      version: options.version,
+      auth: options.auth ? 'configured' : 'disabled',
+    };
     c.header('Cache-Control', 'no-store');
     return c.json(body);
   });

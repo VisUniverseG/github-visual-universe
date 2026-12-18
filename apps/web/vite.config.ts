@@ -75,6 +75,18 @@ export default defineConfig(({ mode }) => {
       environment: 'jsdom',
       include: ['src/**/*.test.{ts,tsx}'],
       maxWorkers: 4,
+      coverage: {
+        provider: 'v8',
+        include: ['src/**/*.{ts,tsx}'],
+        exclude: ['src/main.tsx', 'src/testing/**', 'src/vite-env.d.ts'],
+        reporter: ['text', 'html', 'json-summary'],
+        thresholds: {
+          statements: 97,
+          branches: 92,
+          functions: 98,
+          lines: 98,
+        },
+      },
     },
   };
 });

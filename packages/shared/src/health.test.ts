@@ -11,6 +11,25 @@ describe('healthResponseSchema', () => {
     expect(parsed.success).toBe(true);
   });
 
+  it('accepts optional authentication readiness', () => {
+    expect(
+      healthResponseSchema.safeParse({
+        status: 'ok',
+        service: SERVICE_NAME,
+        version: '1.2.3',
+        auth: 'configured',
+      }).success,
+    ).toBe(true);
+    expect(
+      healthResponseSchema.safeParse({
+        status: 'ok',
+        service: SERVICE_NAME,
+        version: '1.2.3',
+        auth: 'disabled',
+      }).success,
+    ).toBe(true);
+  });
+
   it('rejects an unexpected status', () => {
     const parsed = healthResponseSchema.safeParse({
       status: 'degraded',

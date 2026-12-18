@@ -63,15 +63,31 @@ jobs:
       # `npm audit` reads package-lock.json, so no install is needed.
       - run: npm run audit:deps
 
+  coverage:
+    name: Web coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:coverage
+
   build-pages:
     name: Build GitHub Pages
-    needs: [checks, licenses, audit]
+    needs: [checks, licenses, audit, coverage]
     if: >-
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main' &&
       needs.checks.result == 'success' &&
       needs.licenses.result == 'success' &&
-      needs.audit.result == 'success'
+      needs.audit.result == 'success' &&
+      needs.coverage.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -118,3 +134,40 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  smoke-pages:
+    name: Verify GitHub Pages deployment
+    needs: deploy-pages
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.deploy-pages.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check homepage, callback and application assets
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          base='https://visuniverseg.github.io/github-visual-universe'
+          curl_args=(--fail --show-error --location --retry 5 --retry-delay 5 --retry-all-errors)
+
+          homepage="$(curl "${curl_args[@]}" "${base}/")"
+          printf '%s' "${homepage}" | grep -q '<div id="root"></div>'
+
+          assets="$(
+            printf '%s' "${homepage}" |
+              grep -oE '/github-visual-universe/assets/[A-Za-z0-9._-]+\.(js|css)' |
+              sort -u
+          )"
+          test -n "${assets}"
+
+          while IFS= read -r asset; do
+            curl "${curl_args[@]}" "https://visuniverseg.github.io${asset}" >/dev/null
+          done <<<"${assets}"
+
+          callback="$(curl "${curl_args[@]}" "${base}/auth/callback/")"
+          printf '%s' "${callback}" | grep -q '<div id="root"></div>'

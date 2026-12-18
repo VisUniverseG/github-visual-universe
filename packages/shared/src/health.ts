@@ -8,6 +8,7 @@ export const healthResponseSchema = z.object({
   status: z.literal('ok'),
   service: z.literal(SERVICE_NAME),
   version: z.string().min(1),
+  auth: z.enum(['configured', 'disabled']).optional(),
 });
 
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
