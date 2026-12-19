@@ -7,7 +7,7 @@ import {
   partialTreeMessage,
 } from '../../architecture/messages.ts';
 import { ancestors, displayText } from '../../architecture/model.ts';
-import type { TreeNode } from '../../architecture/store.ts';
+import type { TreeNode, TreeTotals } from '../../architecture/store.ts';
 import type { Metric } from '../../architecture/treemap.ts';
 import { useDirectoryLoader } from '../../architecture/useDirectoryLoader.ts';
 import { useRepositoryTree } from '../../architecture/useRepositoryTree.ts';
@@ -25,10 +25,25 @@ interface Props {
   /** Called when GitHub rejects the token (401). Must be referentially stable. */
   readonly onUnauthorized: () => void;
   readonly onBack: () => void;
+  readonly backLabel?: string;
+  readonly onSummary?: (summary: CompactArchitectureSummary) => void;
+}
+
+export interface CompactArchitectureSummary {
+  readonly branch: string;
+  readonly commitSha: string;
+  readonly totals: TreeTotals;
 }
 
 /** Architecture of one repository: its default branch's file tree, read-only. */
-export function ArchitectureView({ repo, accessToken, onUnauthorized, onBack }: Props) {
+export function ArchitectureView({
+  repo,
+  accessToken,
+  onUnauthorized,
+  onBack,
+  backLabel = 'repositories',
+  onSummary,
+}: Props) {
   const { state, retry } = useRepositoryTree(
     accessToken,
     repo.owner,
@@ -47,7 +62,7 @@ export function ArchitectureView({ repo, accessToken, onUnauthorized, onBack }: 
     <section aria-labelledby="architecture-heading" className="architecture">
       <div className="architecture-head">
         <button type="button" onClick={onBack}>
-          ← Back to repositories
+          ← Back to {backLabel}
         </button>
         <h2 id="architecture-heading" ref={headingRef} tabIndex={-1}>
           {repo.fullName} · Architecture
@@ -77,6 +92,7 @@ export function ArchitectureView({ repo, accessToken, onUnauthorized, onBack }: 
           onUnauthorized={onUnauthorized}
           onRetry={retry}
           focusTarget={headingRef}
+          {...(onSummary === undefined ? {} : { onSummary })}
         />
       )}
     </section>
@@ -91,6 +107,7 @@ function TreeExplorer({
   onUnauthorized,
   onRetry,
   focusTarget,
+  onSummary,
 }: {
   readonly repo: RepositoryItem;
   readonly tree: RepositoryTree;
@@ -98,6 +115,7 @@ function TreeExplorer({
   readonly onUnauthorized: () => void;
   readonly onRetry: () => void;
   readonly focusTarget: RefObject<HTMLElement | null>;
+  readonly onSummary?: (summary: CompactArchitectureSummary) => void;
 }) {
   const loader = useDirectoryLoader({
     accessToken,
@@ -123,6 +141,7 @@ function TreeExplorer({
       tree={tree}
       snapshot={loader.snapshot}
       loadDirectory={loader.loadDirectory}
+      {...(onSummary === undefined ? {} : { onSummary })}
     />
   );
 }
@@ -132,11 +151,13 @@ function LoadedExplorer({
   tree,
   snapshot,
   loadDirectory,
+  onSummary,
 }: {
   readonly repo: RepositoryItem;
   readonly tree: RepositoryTree;
   readonly snapshot: LoaderSnapshot;
   readonly loadDirectory: (directoryId: number) => Promise<unknown>;
+  readonly onSummary?: (summary: CompactArchitectureSummary) => void;
 }) {
   const model = snapshot.tree;
   const [focusId, setFocusId] = useState(0);
@@ -201,6 +222,10 @@ function LoadedExplorer({
   };
   const listed = directory.status === 'shallow' || directory.status === 'complete';
   const failure = snapshot.failures.get(directory.id);
+
+  useEffect(() => {
+    onSummary?.({ branch: tree.branch, commitSha: tree.commitSha, totals });
+  }, [onSummary, totals, tree.branch, tree.commitSha]);
 
   // The folder button that was clicked is replaced by the new folder's rows, so move focus to the
   // heading of the new listing instead of letting it fall back to the page.

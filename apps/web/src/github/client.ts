@@ -43,6 +43,11 @@ export interface GitHubPage<T> {
   readonly rateLimit: GitHubRateLimit | null;
 }
 
+export type GitHubStatisticsResponse<T> =
+  | { readonly kind: 'available'; readonly data: T; readonly rateLimit: GitHubRateLimit | null }
+  | { readonly kind: 'pending'; readonly rateLimit: GitHubRateLimit | null }
+  | { readonly kind: 'empty'; readonly rateLimit: GitHubRateLimit | null };
+
 /** Resolves a path or absolute URL and refuses anything that is not https://api.github.com. */
 export function resolveGitHubUrl(input: string): URL {
   let url: URL;
@@ -117,12 +122,11 @@ function classifyFailure(res: Response): GitHubApiError {
   return new GitHubApiError('http', { status: res.status });
 }
 
-export async function githubGet<T>(
+async function requestGitHub(
   pathOrUrl: string,
   accessToken: string,
-  parse: (json: unknown) => T,
   signal?: AbortSignal,
-): Promise<GitHubPage<T>> {
+): Promise<Response> {
   const url = resolveGitHubUrl(pathOrUrl);
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
 
@@ -147,18 +151,30 @@ export async function githubGet<T>(
   // A 401 is surfaced as-is; the caller ends the session. There is no retry or refresh in the
   // browser (the refresh token is never stored here).
   if (!res.ok) throw classifyFailure(res);
+  return res;
+}
 
+async function readJsonResponse(res: Response, signal?: AbortSignal): Promise<unknown> {
   // Reading the body can fail for two different reasons. A broken connection or the timeout while
   // the body is still arriving is a network problem and asking again may work; text that is not
   // JSON is something GitHub sent and asking again will not fix. An abort by the caller is theirs
   // to handle, exactly as in the request above.
-  let body: unknown;
   try {
-    body = await res.json();
+    return await res.json();
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new GitHubApiError(isSyntaxError(error) ? 'invalid_response' : 'network');
   }
+}
+
+export async function githubGet<T>(
+  pathOrUrl: string,
+  accessToken: string,
+  parse: (json: unknown) => T,
+  signal?: AbortSignal,
+): Promise<GitHubPage<T>> {
+  const res = await requestGitHub(pathOrUrl, accessToken, signal);
+  const body = await readJsonResponse(res, signal);
 
   try {
     return {
@@ -166,6 +182,31 @@ export async function githubGet<T>(
       nextUrl: parseNextLink(res.headers.get('link')),
       rateLimit: parseRateLimit(res.headers),
     };
+  } catch {
+    throw new GitHubApiError('invalid_response');
+  }
+}
+
+/**
+ * Reads a GitHub repository-statistics endpoint. Unlike `githubGet`, this opt-in helper treats
+ * GitHub's 202 and 204 responses as states, without attempting to parse their bodies.
+ */
+export async function githubGetStatistics<T>(
+  pathOrUrl: string,
+  accessToken: string,
+  parse: (json: unknown) => T,
+  signal?: AbortSignal,
+): Promise<GitHubStatisticsResponse<T>> {
+  const res = await requestGitHub(pathOrUrl, accessToken, signal);
+  const rateLimit = parseRateLimit(res.headers);
+
+  if (res.status === 202) return { kind: 'pending', rateLimit };
+  if (res.status === 204) return { kind: 'empty', rateLimit };
+  if (res.status !== 200) throw new GitHubApiError('invalid_response', { status: res.status });
+
+  const body = await readJsonResponse(res, signal);
+  try {
+    return { kind: 'available', data: parse(body), rateLimit };
   } catch {
     throw new GitHubApiError('invalid_response');
   }

@@ -9,6 +9,12 @@ import { RepositoryDashboard } from './RepositoryDashboard.tsx';
 const GH = 'https://api.github.com';
 const REPOS_7 = `GET ${GH}/user/installations/7/repositories`;
 const REPOS_8 = `GET ${GH}/user/installations/8/repositories`;
+const ALPHA_WEEKLY = `GET ${GH}/repos/octo/alpha/stats/commit_activity`;
+const ALPHA_CONTRIBUTORS = `GET ${GH}/repos/octo/alpha/stats/contributors`;
+const ALPHA_COMMITS = `GET ${GH}/repos/octo/alpha/commits`;
+const ALPHA_BRANCHES = `GET ${GH}/repos/octo/alpha/branches`;
+const ALPHA_PULLS = `GET ${GH}/repos/octo/alpha/pulls`;
+const ALPHA_ISSUES = `GET ${GH}/repos/octo/alpha/issues`;
 const onUnauthorized = vi.fn();
 
 type Routes = Record<string, Handler>;
@@ -484,6 +490,203 @@ describe('repository selection', () => {
     expect(
       within(screen.getByRole('complementary')).getByRole('heading', { name: 'octo/alpha' }),
     ).toBeTruthy();
+  });
+});
+
+describe('repository insights navigation', () => {
+  const insightsRoutes: Routes = {
+    [ALPHA_WEEKLY]: () => Response.json([]),
+    [ALPHA_CONTRIBUTORS]: () => Response.json([]),
+    [ALPHA_COMMITS]: () => Response.json([]),
+    [ALPHA_BRANCHES]: () => Response.json([]),
+    [ALPHA_PULLS]: () => Response.json([]),
+    [ALPHA_ISSUES]: () => Response.json([]),
+  };
+
+  it('keeps Insights and Activity state mounted and restores focus through the view stack', async () => {
+    const { net } = await loadedAccount(insightsRoutes);
+    fireEvent.click(screen.getByRole('button', { name: 'octo/alpha' }));
+    fireEvent.click(screen.getByRole('button', { name: 'View Insights' }));
+    await screen.findByRole('heading', { name: 'octo/alpha · Insights' });
+    await screen.findByText('GitHub returned no weekly activity rows.');
+    await screen.findByText('GitHub returned no contributor rows.');
+    const statisticsRequestCounts = [
+      net.requests.filter((request) => request.url.pathname.endsWith('/stats/commit_activity'))
+        .length,
+      net.requests.filter((request) => request.url.pathname.endsWith('/stats/contributors')).length,
+    ];
+    expect(net.requests.some((request) => request.url.pathname.includes('/git/trees/'))).toBe(
+      false,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Activity' }));
+    await screen.findByRole('heading', { name: 'octo/alpha · Activity' });
+    await screen.findByText('Complete · 0 commits loaded');
+    await screen.findByText('Complete · 0 branches loaded');
+    const activityRequestCounts = [
+      net.requests.filter((request) => request.url.pathname.endsWith('/commits')).length,
+      net.requests.filter((request) => request.url.pathname.endsWith('/branches')).length,
+    ];
+    fireEvent.click(screen.getByRole('button', { name: '← Back to Insights' }));
+
+    const activityTrigger = screen.getByRole('button', { name: 'Open Activity' });
+    expect(screen.getByRole('heading', { name: 'octo/alpha · Insights' })).toBeTruthy();
+    expect(document.activeElement).toBe(activityTrigger);
+
+    fireEvent.click(activityTrigger);
+    await screen.findByRole('heading', { name: 'octo/alpha · Activity' });
+    expect(document.activeElement).toBe(
+      screen.getByRole('heading', { name: 'octo/alpha · Activity' }),
+    );
+    expect([
+      net.requests.filter((request) => request.url.pathname.endsWith('/commits')).length,
+      net.requests.filter((request) => request.url.pathname.endsWith('/branches')).length,
+    ]).toEqual(activityRequestCounts);
+    fireEvent.click(screen.getByRole('button', { name: '← Back to Insights' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '← Back to repository overview' }));
+    expect(screen.getByRole('complementary')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'View Insights' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'View Insights' }));
+    expect(screen.getByRole('heading', { name: 'octo/alpha · Insights' })).toBeTruthy();
+    expect([
+      net.requests.filter((request) => request.url.pathname.endsWith('/stats/commit_activity'))
+        .length,
+      net.requests.filter((request) => request.url.pathname.endsWith('/stats/contributors')).length,
+    ]).toEqual(statisticsRequestCounts);
+  });
+
+  it('publishes the compact Architecture summary for Insights without loading the tree there', async () => {
+    const treeSha = 'd'.repeat(40);
+    const routes: Routes = {
+      ...insightsRoutes,
+      [`GET ${GH}/repos/octo/alpha/branches/main`]: () =>
+        Response.json({
+          commit: { sha: 'c'.repeat(40), commit: { tree: { sha: treeSha } } },
+        }),
+      [`GET ${GH}/repos/octo/alpha/git/trees/${treeSha}`]: () =>
+        Response.json({
+          sha: treeSha,
+          truncated: false,
+          tree: [
+            { path: 'README.md', type: 'blob', mode: '100644', sha: 'a'.repeat(40), size: 12 },
+            { path: 'src', type: 'tree', mode: '040000', sha: 'b'.repeat(40) },
+          ],
+        }),
+    };
+    const { net } = await loadedAccount(routes);
+    fireEvent.click(screen.getByRole('button', { name: 'octo/alpha' }));
+    fireEvent.click(screen.getByRole('button', { name: 'View Insights' }));
+    await screen.findByRole('heading', { name: 'octo/alpha · Insights' });
+    expect(net.requests.some((request) => request.url.pathname.includes('/git/trees/'))).toBe(
+      false,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Architecture' }));
+    await screen.findByRole('region', { name: 'Summary' });
+    const treeRequestCount = net.requests.filter((request) =>
+      request.url.pathname.includes('/git/trees/'),
+    ).length;
+    expect(treeRequestCount).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: '← Back to Insights' }));
+
+    const structure = screen.getByRole('region', { name: 'Repository structure' });
+    await within(structure).findByText('Complete');
+    expect(
+      within(structure).getByText('Files').parentElement?.querySelector('dd')?.textContent,
+    ).toBe('1');
+    expect(
+      net.requests.filter((request) => request.url.pathname.includes('/git/trees/')),
+    ).toHaveLength(treeRequestCount);
+  });
+
+  it('aborts pending collaboration when switching repositories and rejects late pages', async () => {
+    let aborted = false;
+    let sendLateResponse: (() => void) | null = null;
+    const { net } = await loadedAccount({
+      ...insightsRoutes,
+      [ALPHA_PULLS]: (request) =>
+        new Promise<Response>((resolve) => {
+          sendLateResponse = () =>
+            resolve(
+              Response.json([
+                {
+                  number: 99,
+                  state: 'open',
+                  title: 'stale alpha pull',
+                  draft: false,
+                  created_at: '2026-10-01T10:00:00Z',
+                  updated_at: '2026-10-03T10:00:00Z',
+                  head: { ref: 'feature', repo: { full_name: 'octo/alpha' } },
+                  base: { ref: 'main' },
+                  user: { login: 'contributor' },
+                },
+              ]),
+            );
+          request.init.signal?.addEventListener(
+            'abort',
+            () => {
+              aborted = true;
+              sendLateResponse?.();
+            },
+            { once: true },
+          );
+        }),
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'octo/alpha' }));
+    fireEvent.click(screen.getByRole('button', { name: 'View Insights' }));
+    await screen.findByRole('heading', { name: 'octo/alpha · Insights' });
+    fireEvent.click(screen.getByRole('button', { name: 'Load collaboration summary' }));
+    await waitFor(() => {
+      expect(net.requests.some((request) => request.url.pathname.endsWith('/pulls'))).toBe(true);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '← Back to repository overview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
+    await waitFor(() => expect(aborted).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'octo/beta' }));
+    fireEvent.click(screen.getByRole('button', { name: 'View Insights' }));
+    await screen.findByRole('heading', { name: 'octo/beta · Insights' });
+    expect(screen.queryByText('stale alpha pull')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Load collaboration summary' })).toBeTruthy();
+  });
+
+  it('disposes repository resources when the signed-in session changes', async () => {
+    let aborted = false;
+    const { net, rerender } = await loadedAccount({
+      ...insightsRoutes,
+      [ALPHA_PULLS]: (request) =>
+        new Promise<Response>((resolve) => {
+          request.init.signal?.addEventListener(
+            'abort',
+            () => {
+              aborted = true;
+              resolve(Response.json([]));
+            },
+            { once: true },
+          );
+        }),
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'octo/alpha' }));
+    fireEvent.click(screen.getByRole('button', { name: 'View Insights' }));
+    await screen.findByRole('heading', { name: 'octo/alpha · Insights' });
+    fireEvent.click(screen.getByRole('button', { name: 'Load collaboration summary' }));
+    await waitFor(() => {
+      expect(net.requests.some((request) => request.url.pathname.endsWith('/pulls'))).toBe(true);
+    });
+
+    rerender(
+      <StrictMode>
+        <RepositoryDashboard accessToken={`${TEST_TOKEN}-next`} onUnauthorized={onUnauthorized} />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(aborted).toBe(true));
+    await screen.findByText('Complete · 6 repositories');
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'octo/alpha · Insights' })).toBeNull();
   });
 });
 

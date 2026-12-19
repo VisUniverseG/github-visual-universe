@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatCount } from '../../dashboard/format.ts';
 import {
   DEFAULT_FILTERS,
@@ -10,17 +10,41 @@ import {
 import { REPOSITORY_MESSAGES } from '../../dashboard/messages.ts';
 import { computeStats, languageDistribution } from '../../dashboard/stats.ts';
 import { useRepositoryDataset } from '../../dashboard/useRepositoryDataset.ts';
+import { RepositoryCollaboration } from '../../activity/collaboration.ts';
 import { ActivityView } from '../activity/ActivityView.tsx';
-import { ArchitectureView } from '../architecture/ArchitectureView.tsx';
+import {
+  ArchitectureView,
+  type CompactArchitectureSummary,
+} from '../architecture/ArchitectureView.tsx';
 import { DataStatus } from './DataStatus.tsx';
 import { FilterBar, type LanguageOption } from './FilterBar.tsx';
 import { LanguageChart } from './LanguageChart.tsx';
 import { RepositoryCard } from './RepositoryCard.tsx';
 import { RepositoryDetail } from './RepositoryDetail.tsx';
+import { RepositoryInsights } from './RepositoryInsights.tsx';
 import { StatsGrid } from './StatsGrid.tsx';
 
-/** The view open over the dashboard: one kind at a time, for one repository. */
-type OpenView = { readonly kind: 'architecture' | 'activity'; readonly repoId: number } | null;
+type RepositoryViewKind = 'insights' | 'architecture' | 'activity';
+
+interface ViewEntry {
+  readonly kind: RepositoryViewKind;
+  readonly repoId: number;
+  readonly returnFocus: HTMLElement;
+}
+
+interface StoredArchitectureSummary {
+  readonly repoId: number;
+  readonly repositoryKey: string;
+  readonly summary: CompactArchitectureSummary;
+}
+
+function repositoryKey(repo: {
+  readonly owner: string;
+  readonly name: string;
+  readonly defaultBranch: string | null;
+}) {
+  return `${repo.owner}/${repo.name}:${repo.defaultBranch ?? ''}`;
+}
 
 interface Props {
   readonly accessToken: string;
@@ -41,11 +65,33 @@ export function RepositoryDashboard({ accessToken, onUnauthorized }: Props) {
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const returnFocusId = useRef<number | null>(null);
-  // The view that is open over the dashboard, and the repository it is about. The dashboard stays
-  // mounted (just hidden) so its loaded data, filters and selection survive going there and back.
-  const [openView, setOpenView] = useState<OpenView>(null);
-  // Which button opened the view, so focus can go back to it.
-  const returnFocusTo = useRef<'architecture' | 'activity' | null>(null);
+  const [viewStack, setViewStack] = useState<readonly ViewEntry[]>([]);
+  const [insightsVisitedRepoId, setInsightsVisitedRepoId] = useState<number | null>(null);
+  const [activityVisitedRepoId, setActivityVisitedRepoId] = useState<number | null>(null);
+  const [architectureSummary, setArchitectureSummary] = useState<StoredArchitectureSummary | null>(
+    null,
+  );
+  const [sessionToken, setSessionToken] = useState(accessToken);
+  const sessionChanged = sessionToken !== accessToken;
+  const focusAfterPop = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!sessionChanged) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      setSessionToken(accessToken);
+      setSelectedId(null);
+      setViewStack([]);
+      setInsightsVisitedRepoId(null);
+      setActivityVisitedRepoId(null);
+      setArchitectureSummary(null);
+      focusAfterPop.current = null;
+    });
+    return () => {
+      active = false;
+    };
+  }, [accessToken, sessionChanged]);
 
   // Statistics and the chart always describe the whole loaded dataset, never the filtered view
   // and never just the latest page.
@@ -66,9 +112,22 @@ export function RepositoryDashboard({ accessToken, onUnauthorized }: Props) {
 
   const selected = useMemo(
     () =>
-      selectedId === null ? null : (data.items.find((item) => item.id === selectedId) ?? null),
-    [data.items, selectedId],
+      sessionChanged || selectedId === null
+        ? null
+        : (data.items.find((item) => item.id === selectedId) ?? null),
+    [data.items, selectedId, sessionChanged],
   );
+  const collaboration = useMemo(
+    () =>
+      selected === null
+        ? null
+        : new RepositoryCollaboration(accessToken, { owner: selected.owner, name: selected.name }),
+    [accessToken, selected],
+  );
+
+  useEffect(() => {
+    return () => collaboration?.dispose();
+  }, [collaboration]);
 
   // After the detail panel closes, return focus to the card that opened it.
   useEffect(() => {
@@ -80,27 +139,78 @@ export function RepositoryDashboard({ accessToken, onUnauthorized }: Props) {
     }
   }, [selectedId]);
 
+  const activeStack = sessionChanged
+    ? []
+    : viewStack.filter((entry) => entry.repoId === selectedId);
+  const activeEntry = activeStack[activeStack.length - 1] ?? null;
   const viewRepo =
-    openView === null ? null : (data.items.find((item) => item.id === openView.repoId) ?? null);
+    activeEntry === null
+      ? null
+      : (data.items.find((item) => item.id === activeEntry.repoId) ?? null);
 
-  // Back from a view: focus the button that opened it.
   useEffect(() => {
-    if (openView === null && returnFocusTo.current !== null) {
-      const selector = `[data-${returnFocusTo.current}-button]`;
-      returnFocusTo.current = null;
-      document.querySelector<HTMLElement>(selector)?.focus();
+    const target = focusAfterPop.current;
+    if (target !== null) {
+      focusAfterPop.current = null;
+      target.focus();
     }
-  }, [openView]);
+  }, [activeStack.length, activeEntry?.kind]);
 
-  const closeView = () => {
-    returnFocusTo.current = openView?.kind ?? null;
-    setOpenView(null);
+  const clearSelectedRepositoryState = () => {
+    setViewStack([]);
+    setInsightsVisitedRepoId(null);
+    setActivityVisitedRepoId(null);
+    setArchitectureSummary(null);
+  };
+
+  const selectRepository = (id: number) => {
+    if (id !== selectedId) clearSelectedRepositoryState();
+    setSelectedId(id);
+  };
+
+  const openRepositoryView = (kind: RepositoryViewKind, trigger: HTMLElement) => {
+    if (selected === null) return;
+    if (kind === 'insights') setInsightsVisitedRepoId(selected.id);
+    if (kind === 'activity') setActivityVisitedRepoId(selected.id);
+    setViewStack((current) => [
+      ...current.filter((entry) => entry.repoId === selected.id),
+      { kind, repoId: selected.id, returnFocus: trigger },
+    ]);
+  };
+
+  const backFromView = () => {
+    const last = activeStack[activeStack.length - 1];
+    if (last !== undefined) focusAfterPop.current = last.returnFocus;
+    setViewStack((current) => {
+      return current.slice(0, -1);
+    });
   };
 
   const closeDetail = () => {
     returnFocusId.current = selectedId;
+    clearSelectedRepositoryState();
     setSelectedId(null);
   };
+
+  const publishArchitectureSummary = useCallback(
+    (summary: CompactArchitectureSummary) => {
+      if (selected === null) return;
+      setArchitectureSummary({
+        repoId: selected.id,
+        repositoryKey: repositoryKey(selected),
+        summary,
+      });
+    },
+    [selected],
+  );
+  const selectedSummary =
+    selected !== null &&
+    architectureSummary?.repoId === selected.id &&
+    architectureSummary.repositoryKey === repositoryKey(selected)
+      ? architectureSummary.summary
+      : null;
+  const parentView = activeStack.length > 1 ? activeStack[activeStack.length - 2] : null;
+  const backLabel = parentView?.kind === 'insights' ? 'Insights' : 'repository overview';
 
   const hasItems = data.items.length > 0;
   const showEmpty = complete && !hasItems;
@@ -163,7 +273,7 @@ export function RepositoryDashboard({ accessToken, onUnauthorized }: Props) {
                         key={repo.id}
                         repo={repo}
                         selected={repo.id === selectedId}
-                        onSelect={setSelectedId}
+                        onSelect={selectRepository}
                       />
                     ))}
                   </div>
@@ -172,12 +282,9 @@ export function RepositoryDashboard({ accessToken, onUnauthorized }: Props) {
                   <RepositoryDetail
                     repo={selected}
                     onClose={closeDetail}
-                    onOpenArchitecture={() => {
-                      setOpenView({ kind: 'architecture', repoId: selected.id });
-                    }}
-                    onOpenActivity={() => {
-                      setOpenView({ kind: 'activity', repoId: selected.id });
-                    }}
+                    onOpenInsights={(trigger) => openRepositoryView('insights', trigger)}
+                    onOpenArchitecture={(trigger) => openRepositoryView('architecture', trigger)}
+                    onOpenActivity={(trigger) => openRepositoryView('activity', trigger)}
                   />
                 )}
               </div>
@@ -186,23 +293,44 @@ export function RepositoryDashboard({ accessToken, onUnauthorized }: Props) {
         )}
       </div>
 
-      {viewRepo && openView?.kind === 'architecture' && (
+      {viewRepo && activeEntry?.kind === 'architecture' && (
         <ArchitectureView
-          key={`architecture:${String(viewRepo.id)}`}
+          key={`architecture:${String(viewRepo.id)}:${viewRepo.defaultBranch ?? ''}`}
           repo={viewRepo}
           accessToken={accessToken}
           onUnauthorized={onUnauthorized}
-          onBack={closeView}
+          onBack={backFromView}
+          backLabel={backLabel}
+          onSummary={publishArchitectureSummary}
         />
       )}
-      {viewRepo && openView?.kind === 'activity' && (
-        <ActivityView
-          key={`activity:${String(viewRepo.id)}`}
-          repo={viewRepo}
-          accessToken={accessToken}
-          onUnauthorized={onUnauthorized}
-          onBack={closeView}
-        />
+      {selected && collaboration?.belongsTo(selected) && insightsVisitedRepoId === selected.id && (
+        <div hidden={activeEntry?.kind !== 'insights'} key={`insights:${String(selected.id)}`}>
+          <RepositoryInsights
+            repo={selected}
+            accessToken={accessToken}
+            collaboration={collaboration}
+            architectureSummary={selectedSummary}
+            onUnauthorized={onUnauthorized}
+            onBack={backFromView}
+            active={activeEntry?.kind === 'insights'}
+            onOpenActivity={(trigger) => openRepositoryView('activity', trigger)}
+            onOpenArchitecture={(trigger) => openRepositoryView('architecture', trigger)}
+          />
+        </div>
+      )}
+      {selected && collaboration?.belongsTo(selected) && activityVisitedRepoId === selected.id && (
+        <div hidden={activeEntry?.kind !== 'activity'} key={`activity:${String(selected.id)}`}>
+          <ActivityView
+            repo={selected}
+            collaboration={collaboration}
+            accessToken={accessToken}
+            onUnauthorized={onUnauthorized}
+            onBack={backFromView}
+            backLabel={backLabel}
+            active={activeEntry?.kind === 'activity'}
+          />
+        </div>
       )}
     </>
   );

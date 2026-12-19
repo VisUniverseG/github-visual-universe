@@ -6,8 +6,9 @@ import { VISIBILITY_LABELS } from './RepositoryCard.tsx';
 interface Props {
   readonly repo: RepositoryItem;
   readonly onClose: () => void;
-  readonly onOpenArchitecture: () => void;
-  readonly onOpenActivity: () => void;
+  readonly onOpenInsights: (trigger: HTMLElement) => void;
+  readonly onOpenArchitecture: (trigger: HTMLElement) => void;
+  readonly onOpenActivity: (trigger: HTMLElement) => void;
 }
 
 interface Row {
@@ -19,7 +20,13 @@ interface Row {
  * Details for one repository, limited to what the repository list already returned. Rows for
  * missing values are omitted rather than shown as zero or "unknown".
  */
-export function RepositoryDetail({ repo, onClose, onOpenArchitecture, onOpenActivity }: Props) {
+export function RepositoryDetail({
+  repo,
+  onClose,
+  onOpenInsights,
+  onOpenArchitecture,
+  onOpenActivity,
+}: Props) {
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   // Move focus to the panel when a repository is selected, so keyboard and screen-reader users
@@ -68,12 +75,25 @@ export function RepositoryDetail({ repo, onClose, onOpenArchitecture, onOpenActi
         <button
           type="button"
           className="primary"
+          data-insights-button
+          onClick={(event) => onOpenInsights(event.currentTarget)}
+        >
+          View Insights
+        </button>
+        <button
+          type="button"
+          className="primary"
           data-architecture-button
-          onClick={onOpenArchitecture}
+          onClick={(event) => onOpenArchitecture(event.currentTarget)}
         >
           View architecture
         </button>
-        <button type="button" className="primary" data-activity-button onClick={onOpenActivity}>
+        <button
+          type="button"
+          className="primary"
+          data-activity-button
+          onClick={(event) => onOpenActivity(event.currentTarget)}
+        >
           View activity
         </button>
       </div>
@@ -104,8 +124,8 @@ export function RepositoryDetail({ repo, onClose, onOpenArchitecture, onOpenActi
       )}
 
       <p className="note">
-        Pull requests and issues are in the activity view. More will have their own views in later
-        phases.
+        Repository insights combine metadata with GitHub-reported statistics and loaded
+        collaboration records.
       </p>
     </aside>
   );

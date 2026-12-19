@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RepositoryCollaboration } from '../../activity/collaboration.ts';
 import type { RepositoryItem } from '../../github/repositories.ts';
 import { TEST_TOKEN, createFakeFetch, type Handler } from '../../testing/fakeFetch.ts';
 import { ActivityView } from './ActivityView.tsx';
@@ -90,6 +91,7 @@ function open(overrides: Record<string, Handler> = {}) {
   render(
     <ActivityView
       repo={repo}
+      collaboration={new RepositoryCollaboration(TEST_TOKEN, repo)}
       accessToken={TEST_TOKEN}
       onUnauthorized={onUnauthorized}
       onBack={onBack}
