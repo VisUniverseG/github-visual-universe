@@ -96,7 +96,7 @@ describe('opening the architecture view from the repository panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'View architecture' }));
     await screen.findByRole('region', { name: 'Summary' });
 
-    fireEvent.click(screen.getByRole('button', { name: '← Back to repositories' }));
+    fireEvent.click(screen.getByRole('button', { name: '← Back to repository overview' }));
 
     expect(screen.queryByRole('region', { name: 'Summary' })).toBeNull();
     expect(screen.getByRole('region', { name: 'Overview' })).toBeTruthy();
@@ -122,7 +122,7 @@ describe('opening the architecture view from the repository panel', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('This repository is empty');
-    fireEvent.click(screen.getByRole('button', { name: '← Back to repositories' }));
+    fireEvent.click(screen.getByRole('button', { name: '← Back to repository overview' }));
     expect(screen.getByRole('region', { name: 'Overview' })).toBeTruthy();
     expect(
       within(screen.getByRole('region', { name: 'Overview' })).getByText('Total'),

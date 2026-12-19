@@ -92,7 +92,7 @@ describe('opening the activity view from the repository panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'View activity' }));
     await screen.findByText('Complete · 1 commit loaded');
 
-    fireEvent.click(screen.getByRole('button', { name: '← Back to repositories' }));
+    fireEvent.click(screen.getByRole('button', { name: '← Back to repository overview' }));
 
     expect(screen.queryByRole('heading', { name: 'octo/alpha · Activity' })).toBeNull();
     expect(screen.getByRole('region', { name: 'Overview' })).toBeTruthy();
@@ -116,7 +116,7 @@ describe('opening the activity view from the repository panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'View architecture' }));
     await screen.findByRole('heading', { name: 'octo/alpha · Architecture' });
     expect(screen.queryByRole('heading', { name: 'octo/alpha · Activity' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '← Back to repositories' }));
+    fireEvent.click(screen.getByRole('button', { name: '← Back to repository overview' }));
     await waitFor(() => {
       expect(document.activeElement).toBe(
         screen.getByRole('button', { name: 'View architecture' }),
@@ -126,7 +126,7 @@ describe('opening the activity view from the repository panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'View activity' }));
     await screen.findByRole('heading', { name: 'octo/alpha · Activity' });
     expect(screen.queryByRole('heading', { name: 'octo/alpha · Architecture' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '← Back to repositories' }));
+    fireEvent.click(screen.getByRole('button', { name: '← Back to repository overview' }));
     await waitFor(() => {
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'View activity' }));
     });

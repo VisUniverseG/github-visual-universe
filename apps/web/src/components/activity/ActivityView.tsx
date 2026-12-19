@@ -12,6 +12,7 @@ import { buildHistoryGraph } from '../../activity/historyGraph.ts';
 import { buildCommitIndex } from '../../activity/pullLinks.ts';
 import { buildTimeline } from '../../activity/timeline.ts';
 import { statusOf, usePagedList, type PagedList } from '../../activity/usePagedList.ts';
+import type { RepositoryCollaboration } from '../../activity/collaboration.ts';
 import {
   loadBranchPage,
   loadCommitPage,
@@ -29,26 +30,38 @@ import { PullRequestsSection } from './PullRequestsSection.tsx';
 
 interface Props {
   readonly repo: RepositoryItem;
+  readonly collaboration: RepositoryCollaboration;
   readonly accessToken: string;
   /** Called when GitHub rejects the token (401). Must be referentially stable. */
   readonly onUnauthorized: () => void;
   readonly onBack: () => void;
+  readonly backLabel?: string;
+  readonly active?: boolean;
 }
 
 /**
  * Recent activity of one repository, read-only: the latest commits on its default branch and its
  * branches. The two lists load, fail and are retried independently, so one failing never hides the
- * other. Nothing is stored: everything lives in memory while the view is open.
+ * other. Commit and branch pages are view-local; pull request and issue pages are shared for the
+ * selected repository while its dashboard session remains active.
  */
-export function ActivityView({ repo, accessToken, onUnauthorized, onBack }: Props) {
+export function ActivityView({
+  repo,
+  collaboration,
+  accessToken,
+  onUnauthorized,
+  onBack,
+  backLabel = 'repositories',
+  active = true,
+}: Props) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [ended, setEnded] = useState(false);
   const endedRef = useRef(false);
 
   // Land on the new view: keyboard and screen-reader users start at its heading.
   useEffect(() => {
-    headingRef.current?.focus();
-  }, []);
+    if (active) headingRef.current?.focus();
+  }, [active]);
 
   // Both lists can learn on the same tick that the token was rejected; the session ends once. The
   // lists are then removed, which cancels whatever they still have in flight.
@@ -63,7 +76,7 @@ export function ActivityView({ repo, accessToken, onUnauthorized, onBack }: Prop
     <section aria-labelledby="activity-heading" className="activity">
       <div className="activity-head">
         <button type="button" onClick={onBack}>
-          ← Back to repositories
+          ← Back to {backLabel}
         </button>
         <h2 id="activity-heading" ref={headingRef} tabIndex={-1}>
           {repo.fullName} · Activity
@@ -73,8 +86,8 @@ export function ActivityView({ repo, accessToken, onUnauthorized, onBack }: Prop
       <p className="note">
         Read-only. Your browser reads commit subjects (the first line of each message), author names
         and dates, and branch names directly from GitHub and, only when you ask for them, pull
-        requests and issues, and keeps them in memory only while this view is open. File contents
-        are never read.
+        requests and issues, and keeps the latter in memory while this repository remains selected
+        and the session is active. File contents are never read.
       </p>
 
       {ended ? (
@@ -83,7 +96,12 @@ export function ActivityView({ repo, accessToken, onUnauthorized, onBack }: Prop
         </p>
       ) : (
         <>
-          <ActivityBody repo={repo} accessToken={accessToken} onUnauthorized={endSession} />
+          <ActivityBody
+            repo={repo}
+            collaboration={collaboration}
+            accessToken={accessToken}
+            onUnauthorized={endSession}
+          />
         </>
       )}
     </section>
@@ -96,12 +114,16 @@ interface SectionProps {
   readonly onUnauthorized: () => void;
 }
 
+interface ActivityBodyProps extends SectionProps {
+  readonly collaboration: RepositoryCollaboration;
+}
+
 /**
  * The panels of the view. The commits list is owned here, not by its panel, because two panels
  * need it: the Commits panel shows it, and the Pull requests panel matches merged pull requests
  * against exactly the commits that are loaded in it.
  */
-function ActivityBody({ repo, accessToken, onUnauthorized }: SectionProps) {
+function ActivityBody({ repo, collaboration, accessToken, onUnauthorized }: ActivityBodyProps) {
   const { owner, name, defaultBranch } = repo;
   const loadPage = useCallback(
     (cursor: PageCursor | null, signal: AbortSignal) =>
@@ -129,13 +151,12 @@ function ActivityBody({ repo, accessToken, onUnauthorized }: SectionProps) {
     <>
       <CommitsSection repo={repo} list={commitList} highlightSha={shownCommit} />
       <PullRequestsSection
-        repo={repo}
-        accessToken={accessToken}
+        collaboration={collaboration}
         onUnauthorized={onUnauthorized}
         commits={commitIndex}
         onShowCommit={showCommit}
       />
-      <IssuesSection repo={repo} accessToken={accessToken} onUnauthorized={onUnauthorized} />
+      <IssuesSection collaboration={collaboration} onUnauthorized={onUnauthorized} />
       <BranchesSection repo={repo} accessToken={accessToken} onUnauthorized={onUnauthorized} />
     </>
   );

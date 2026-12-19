@@ -8,19 +8,17 @@ import {
 } from '../../activity/messages.ts';
 import { statusOf, usePagedList } from '../../activity/usePagedList.ts';
 import type { PageCursor } from '../../github/activity.ts';
-import { loadIssuePage } from '../../github/issues.ts';
-import type { RepositoryItem } from '../../github/repositories.ts';
+import type { RepositoryCollaboration } from '../../activity/collaboration.ts';
 import { IssueTable } from './IssueTable.tsx';
 import { FirstPageFailure, MoreControls, StatusChip, noun } from './ListParts.tsx';
 
 interface Props {
-  readonly repo: RepositoryItem;
-  readonly accessToken: string;
+  readonly collaboration: RepositoryCollaboration;
   readonly onUnauthorized: () => void;
 }
 
 const INTRO =
-  'The most recently updated issues, as GitHub lists them. GitHub lists pull requests together with issues; they are left out here and are in the Pull requests panel. This is only what has been loaded, never a count of the repository’s issues. Titles, label names and author logins are read from GitHub and kept in memory only while this view is open. Issue descriptions are not kept and comments are not read.';
+  'The most recently updated issues, as GitHub lists them. GitHub lists pull requests together with issues; they are left out here and are in the Pull requests panel. This is only what has been loaded, never a count of the repository’s issues. Titles, label names and author logins are read from GitHub and kept in memory while this repository remains selected. Issue descriptions are not kept and comments are not read.';
 
 /**
  * Issues of one repository, read-only. Nothing is requested until the reader asks: the panel
@@ -63,16 +61,14 @@ export function IssuesSection(props: Props) {
 }
 
 function LoadedIssues({
-  repo,
-  accessToken,
+  collaboration,
   onUnauthorized,
   headingRef,
 }: Props & { readonly headingRef: RefObject<HTMLHeadingElement | null> }) {
-  const { owner, name } = repo;
   const loadPage = useCallback(
     (cursor: PageCursor | null, signal: AbortSignal) =>
-      loadIssuePage(accessToken, { owner, name }, cursor, signal),
-    [accessToken, owner, name],
+      collaboration.issues.loadPage(cursor, signal),
+    [collaboration],
   );
   const { state, loadMore, retry, blocked } = usePagedList({
     loadPage,

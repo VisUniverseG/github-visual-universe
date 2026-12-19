@@ -4,6 +4,7 @@ import {
   GITHUB_API_ORIGIN,
   GitHubApiError,
   githubGet,
+  githubGetStatistics,
   parseNextLink,
   parseRateLimit,
   resolveGitHubUrl,
@@ -340,5 +341,67 @@ describe('githubGet', () => {
     const error = await githubGet('/thing', TEST_TOKEN, identity).catch((e: unknown) => e);
     expect((error as Error).message).not.toContain(TEST_TOKEN);
     expect((error as Error).message).not.toContain('leak');
+  });
+});
+
+describe('githubGetStatistics', () => {
+  it('returns 202 as pending and does not read its body', async () => {
+    const response = Object.assign(new Response('', { status: 202 }), {
+      json: vi.fn(),
+    });
+    stubGitHub(() => response);
+
+    await expect(githubGetStatistics('/thing', TEST_TOKEN, identity)).resolves.toEqual({
+      kind: 'pending',
+      rateLimit: null,
+    });
+    expect(response.json.mock.calls).toHaveLength(0);
+  });
+
+  it('returns 204 as empty and does not read its body', async () => {
+    const response = Object.assign(new Response(null, { status: 204 }), {
+      json: vi.fn(),
+    });
+    stubGitHub(() => response);
+
+    await expect(githubGetStatistics('/thing', TEST_TOKEN, identity)).resolves.toEqual({
+      kind: 'empty',
+      rateLimit: null,
+    });
+    expect(response.json.mock.calls).toHaveLength(0);
+  });
+
+  it('parses a 200 response and preserves rate-limit information', async () => {
+    stubGitHub(() => Response.json({ total: 3 }, { headers: { 'x-ratelimit-remaining': '17' } }));
+
+    await expect(githubGetStatistics('/thing', TEST_TOKEN, identity)).resolves.toEqual({
+      kind: 'available',
+      data: { total: 3 },
+      rateLimit: { remaining: 17, resetAt: null },
+    });
+  });
+
+  it.each([
+    [403, 'forbidden', {}],
+    [403, 'rate_limited', { 'x-ratelimit-remaining': '0' }],
+    [429, 'rate_limited', {}],
+    [500, 'http', {}],
+  ] as const)(
+    'preserves existing error classification for HTTP %i',
+    async (status, kind, headers) => {
+      stubGitHub(() => new Response('{}', { status, headers }));
+      await expect(githubGetStatistics('/thing', TEST_TOKEN, identity)).rejects.toMatchObject({
+        kind,
+        status,
+      });
+    },
+  );
+
+  it('leaves the existing JSON-only caller behavior unchanged for 202', async () => {
+    stubGitHub(() => new Response('', { status: 202 }));
+
+    await expect(githubGet('/thing', TEST_TOKEN, identity)).rejects.toMatchObject({
+      kind: 'invalid_response',
+    });
   });
 });

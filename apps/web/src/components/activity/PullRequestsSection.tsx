@@ -8,14 +8,12 @@ import {
 import type { CommitIndex } from '../../activity/pullLinks.ts';
 import { statusOf, usePagedList } from '../../activity/usePagedList.ts';
 import type { PageCursor } from '../../github/activity.ts';
-import { loadPullPage } from '../../github/pulls.ts';
-import type { RepositoryItem } from '../../github/repositories.ts';
+import type { RepositoryCollaboration } from '../../activity/collaboration.ts';
 import { FirstPageFailure, MoreControls, StatusChip, noun } from './ListParts.tsx';
 import { PullRequestTable } from './PullRequestTable.tsx';
 
 interface Props {
-  readonly repo: RepositoryItem;
-  readonly accessToken: string;
+  readonly collaboration: RepositoryCollaboration;
   readonly onUnauthorized: () => void;
   /** The commits loaded for the history graph: merged pull requests are matched to them. */
   readonly commits: CommitIndex;
@@ -23,7 +21,7 @@ interface Props {
 }
 
 const INTRO =
-  'The most recently updated pull requests, as GitHub lists them. This is only what has been loaded, never a count of the repository’s pull requests. Titles, branch names and author logins are read from GitHub and kept in memory only while this view is open.';
+  'The most recently updated pull requests, as GitHub lists them. This is only what has been loaded, never a count of the repository’s pull requests. Titles, branch names and author logins are read from GitHub and kept in memory while this repository remains selected.';
 
 /**
  * Pull requests of one repository, read-only. Nothing is requested until the reader asks: the
@@ -70,18 +68,16 @@ export function PullRequestsSection(props: Props) {
 }
 
 function LoadedPullRequests({
-  repo,
-  accessToken,
+  collaboration,
   onUnauthorized,
   commits,
   onShowCommit,
   headingRef,
 }: Props & { readonly headingRef: RefObject<HTMLHeadingElement | null> }) {
-  const { owner, name } = repo;
   const loadPage = useCallback(
     (cursor: PageCursor | null, signal: AbortSignal) =>
-      loadPullPage(accessToken, { owner, name }, cursor, signal),
-    [accessToken, owner, name],
+      collaboration.pullRequests.loadPage(cursor, signal),
+    [collaboration],
   );
   const { state, loadMore, retry, blocked } = usePagedList({
     loadPage,
