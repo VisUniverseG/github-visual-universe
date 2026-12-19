@@ -72,6 +72,23 @@ describe('RepositoryCollaboration', () => {
     collaboration.dispose();
   });
 
+  it('stops notifying a consumer after its subscription is removed', async () => {
+    const net = createFakeFetch({
+      [`GET ${GH}/repos/octo/alpha/pulls`]: () => Response.json([openPull(1)]),
+    });
+    vi.stubGlobal('fetch', net.fetch);
+    const collaboration = new RepositoryCollaboration(TEST_TOKEN, TARGET);
+    const listener = vi.fn();
+    const unsubscribe = collaboration.pullRequests.subscribe(listener);
+    unsubscribe();
+
+    await collaboration.pullRequests.loadPage(null);
+
+    expect(listener).not.toHaveBeenCalled();
+    expect(net.requests).toHaveLength(1);
+    collaboration.dispose();
+  });
+
   it('retains issue pages, cursors, and GitHub skipped and omitted counts', async () => {
     const net = createFakeFetch({
       [`GET ${GH}/repos/octo/alpha/issues`]: () =>

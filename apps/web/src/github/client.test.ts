@@ -381,6 +381,25 @@ describe('githubGetStatistics', () => {
     });
   });
 
+  it('rejects successful statistics responses other than HTTP 200', async () => {
+    stubGitHub(() => new Response('{}', { status: 201 }));
+
+    await expect(githubGetStatistics('/thing', TEST_TOKEN, identity)).rejects.toMatchObject({
+      kind: 'invalid_response',
+      status: 201,
+    });
+  });
+
+  it('rejects a statistics payload that its parser cannot use', async () => {
+    stubGitHub(() => Response.json({ unexpected: true }));
+
+    await expect(
+      githubGetStatistics('/thing', TEST_TOKEN, () => {
+        throw new Error('schema mismatch');
+      }),
+    ).rejects.toMatchObject({ kind: 'invalid_response' });
+  });
+
   it.each([
     [403, 'forbidden', {}],
     [403, 'rate_limited', { 'x-ratelimit-remaining': '0' }],

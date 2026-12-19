@@ -61,6 +61,10 @@ describe('summarizeWeeklyActivity', () => {
   it.each([
     [],
     null,
+    {},
+    [null],
+    [{ week: -1, total: 0, days: [0, 0, 0, 0, 0, 0, 0] }],
+    [{ week: 1, total: -1, days: [0, 0, 0, 0, 0, 0, 0] }],
     [
       { week: 1, total: 1, days: [1, 0, 0, 0, 0, 0, 0] },
       { week: 2, total: 1, days: [1, 0, 0, 0, 0, 0, 0] },
@@ -100,4 +104,30 @@ describe('summarizeContributors', () => {
       expect(summarizeContributors(input)).toBeNull();
     },
   );
+
+  it('rejects a linked contributor whose weekly values are malformed', () => {
+    expect(
+      summarizeContributors([
+        {
+          author: { id: 1, login: 'ada' },
+          total: 1,
+          weeks: [{ week: 1, additions: -1, deletions: 0, commits: 1 }],
+        },
+      ]),
+    ).toBeNull();
+  });
+
+  it('sorts equal commit totals by login and then account ID', () => {
+    const metrics = summarizeContributors([
+      contributor(3, 'ada', 5),
+      contributor(2, 'grace', 5),
+      contributor(1, 'ada', 5),
+    ]);
+
+    expect(metrics?.linkedAccounts).toEqual([
+      { accountId: 1, login: 'ada', commits: 5 },
+      { accountId: 3, login: 'ada', commits: 5 },
+      { accountId: 2, login: 'grace', commits: 5 },
+    ]);
+  });
 });

@@ -139,10 +139,11 @@ function createResource() {
 function renderInsights(
   collaboration = createResource(),
   architectureSummary: CompactArchitectureSummary | null = null,
+  repo = repository,
 ) {
   return render(
     <RepositoryInsights
-      repo={repository}
+      repo={repo}
       accessToken={TEST_TOKEN}
       collaboration={collaboration}
       architectureSummary={architectureSummary}
@@ -166,6 +167,143 @@ afterEach(() => {
 });
 
 describe('RepositoryInsights', () => {
+  it.each([
+    [1, 0, /down 100%/],
+    [1, 1, /unchanged/],
+  ])(
+    'labels a valid weekly comparison when newest totals are %i vs %i',
+    async (oldTotal, newTotal, label) => {
+      const comparedWeeks = Array.from({ length: 52 }, (_, index) => {
+        const total = index < 26 ? oldTotal : newTotal;
+        return {
+          week: 1_800_000_000 - (51 - index) * weekSeconds,
+          total,
+          days: [total, 0, 0, 0, 0, 0, 0],
+        };
+      });
+      const net = createFakeFetch(routes({ [WEEKLY]: () => Response.json(comparedWeeks) }));
+      vi.stubGlobal('fetch', net.fetch);
+      renderInsights();
+
+      const activity = screen.getByRole('region', { name: 'Development activity' });
+      expect(await within(activity).findByText(label)).toBeTruthy();
+    },
+  );
+
+  it('renders a valid zero-activity range without drawing nonzero bars', async () => {
+    const zeroWeeks = weekly.map((week) => ({ ...week, total: 0, days: [0, 0, 0, 0, 0, 0, 0] }));
+    const net = createFakeFetch(routes({ [WEEKLY]: () => Response.json(zeroWeeks) }));
+    vi.stubGlobal('fetch', net.fetch);
+    renderInsights();
+
+    const activity = screen.getByRole('region', { name: 'Development activity' });
+    expect(await within(activity).findByText('0 of 52')).toBeTruthy();
+    expect(within(activity).getByRole('img', { name: /weekly commits from/ })).toBeTruthy();
+    expect(activity.querySelectorAll('rect.timeline-bar')).toHaveLength(0);
+  });
+
+  it('shows a retryable first-page failure and recovers without losing other summary data', async () => {
+    let attempts = 0;
+    const net = createFakeFetch(
+      routes({
+        [PULLS]: () => {
+          attempts += 1;
+          return attempts === 1
+            ? new Response(null, { status: 500 })
+            : Response.json([pull(1, { state: 'open', merged_at: null, merge_commit_sha: null })]);
+        },
+        [ISSUES]: () => new Response(null, { status: 403 }),
+      }),
+    );
+    vi.stubGlobal('fetch', net.fetch);
+    renderInsights();
+    fireEvent.click(screen.getByRole('button', { name: 'Load collaboration summary' }));
+
+    const pulls = await screen.findByRole('region', { name: 'Pull requests' });
+    const issues = await screen.findByRole('region', { name: 'Issues' });
+    expect(await within(pulls).findByText('Failed')).toBeTruthy();
+    expect(within(pulls).getByRole('alert')).toBeTruthy();
+    fireEvent.click(within(pulls).getByRole('button', { name: 'Try again' }));
+    expect(await within(pulls).findByText('Complete · 1 pull request loaded')).toBeTruthy();
+    expect(within(pulls).getByText('1')).toBeTruthy();
+    expect(within(issues).getByRole('alert')).toBeTruthy();
+    expect(within(issues).queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(attempts).toBe(2);
+  });
+
+  it('labels collaboration pages that fail after earlier records as partial errors', async () => {
+    const net = createFakeFetch(
+      routes({
+        [PULLS]: () =>
+          Response.json([pull(1)], {
+            headers: { Link: `<${GH}/repositories/1/pulls?page=2>; rel="next"` },
+          }),
+        [PULLS_PAGE_2]: () => new Response(null, { status: 500 }),
+      }),
+    );
+    vi.stubGlobal('fetch', net.fetch);
+    renderInsights();
+    fireEvent.click(screen.getByRole('button', { name: 'Load collaboration summary' }));
+
+    const pulls = await screen.findByRole('region', { name: 'Pull requests' });
+    fireEvent.click(within(pulls).getByRole('button', { name: 'Load older pull requests' }));
+    expect(
+      await within(pulls).findByText(/Partial, with an error · 1 pull request loaded/),
+    ).toBeTruthy();
+    expect(within(pulls).getByText(/Older pull requests have not been loaded/)).toBeTruthy();
+  });
+
+  it('renders the available metadata empty state without fabricating repository values', async () => {
+    const net = createFakeFetch(routes());
+    vi.stubGlobal('fetch', net.fetch);
+    renderInsights(createResource(), null, makeItem({ id: 1, name: 'alpha' }));
+
+    expect(await screen.findByText(/has not provided repository metadata/)).toBeTruthy();
+    expect(screen.queryByText('Primary language')).toBeNull();
+    expect(screen.queryByText('Stars')).toBeNull();
+    expect(screen.queryByText('Default branch')).toBeNull();
+    expect(net.requests.some((request) => request.url.pathname.includes('/git/trees/'))).toBe(
+      false,
+    );
+  });
+
+  it.each([
+    ['future', 5 * 60_000, 'in the future'],
+    ['under a minute', -30_000, 'less than a minute ago'],
+    ['one minute', -60_000, '1 minute ago'],
+    ['multiple minutes', -120_000, '2 minutes ago'],
+    ['one hour', -3_600_000, '1 hour ago'],
+    ['multiple hours', -7_200_000, '2 hours ago'],
+    ['one day', -86_400_000, '1 day ago'],
+    ['multiple days', -172_800_000, '2 days ago'],
+    ['one month', -2_592_000_000, '1 month ago'],
+    ['multiple months', -5_184_000_000, '2 months ago'],
+    ['one year', -31_536_000_000, '1 year ago'],
+    ['multiple years', -63_072_000_000, '2 years ago'],
+  ])('describes a last-pushed timestamp that is %s', async (_name, offset, expectedAge) => {
+    vi.stubGlobal('fetch', createFakeFetch(routes()).fetch);
+    const repo = makeItem({
+      ...repository,
+      pushedAt: new Date(Date.now() + offset).toISOString(),
+    });
+    render(
+      <RepositoryInsights
+        repo={repo}
+        accessToken={TEST_TOKEN}
+        collaboration={createResource()}
+        architectureSummary={null}
+        onUnauthorized={onUnauthorized}
+        onBack={onBack}
+        onOpenActivity={onOpenActivity}
+        onOpenArchitecture={onOpenArchitecture}
+      />,
+    );
+
+    await screen.findByText('Returned-range commits');
+    const pushedValue = screen.getByText('Last pushed').parentElement?.querySelector('dd');
+    expect(pushedValue?.textContent).toContain(expectedAge);
+  });
+
   it('renders independent weekly and contributor metrics without exposing email addresses', async () => {
     const net = createFakeFetch(routes());
     vi.stubGlobal('fetch', net.fetch);
@@ -265,7 +403,7 @@ describe('RepositoryInsights', () => {
       routes({
         [WEEKLY]: () => {
           activityAttempts += 1;
-          return activityAttempts === 1
+          return activityAttempts === 1 || activityAttempts === 3
             ? Response.json(weekly)
             : new Response(null, { status: 500 });
         },
@@ -285,8 +423,62 @@ describe('RepositoryInsights', () => {
     expect(
       within(activity).getByText(/most recently returned statistics remain visible/),
     ).toBeTruthy();
+    fireEvent.click(within(activity).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => {
+      expect(within(activity).queryByRole('alert')).toBeNull();
+    });
     expect(screen.getByText('account1')).toBeTruthy();
-    expect(activityAttempts).toBe(2);
+    expect(activityAttempts).toBe(3);
+  });
+
+  it('lets cached statistics be refreshed after a non-retryable failure', async () => {
+    let attempts = 0;
+    const net = createFakeFetch(
+      routes({
+        [WEEKLY]: () => {
+          attempts += 1;
+          if (attempts === 1 || attempts === 3) return Response.json(weekly);
+          return new Response(null, { status: 403 });
+        },
+      }),
+    );
+    vi.stubGlobal('fetch', net.fetch);
+    renderInsights();
+
+    const activity = screen.getByRole('region', { name: 'Development activity' });
+    await within(activity).findByText('78');
+    fireEvent.click(
+      within(activity).getByRole('button', { name: 'Refresh weekly activity statistics' }),
+    );
+    const alert = await within(activity).findByRole('alert');
+    expect(within(alert).getByText(/refused access/)).toBeTruthy();
+    expect(
+      within(alert).getByRole('button', { name: 'Refresh weekly activity statistics' }),
+    ).toBeTruthy();
+    expect(within(activity).getByText('78')).toBeTruthy();
+
+    fireEvent.click(
+      within(alert).getByRole('button', { name: 'Refresh weekly activity statistics' }),
+    );
+    await waitFor(() => {
+      expect(within(activity).queryByRole('alert')).toBeNull();
+    });
+    expect(attempts).toBe(3);
+    expect(within(activity).getByText('78')).toBeTruthy();
+  });
+
+  it('ends an unauthorized Insights session only once when both statistics fail', async () => {
+    const net = createFakeFetch(
+      routes({
+        [WEEKLY]: () => new Response(null, { status: 401 }),
+        [CONTRIBUTORS]: () => new Response(null, { status: 401 }),
+      }),
+    );
+    vi.stubGlobal('fetch', net.fetch);
+    renderInsights();
+
+    expect(await screen.findAllByRole('alert')).toHaveLength(2);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 
   it('does not present HTTP 202 as zero and allows a deliberate check again', async () => {
@@ -402,6 +594,34 @@ describe('RepositoryInsights', () => {
     const unloaded = screen.getByRole('region', { name: 'Repository structure' });
     expect(within(unloaded).getByText(/has not been loaded in this session/)).toBeTruthy();
     fireEvent.click(within(unloaded).getByRole('button', { name: 'Open Architecture' }));
+    expect(onOpenArchitecture).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps partial structure totals as lower bounds while showing exact zero-byte totals', () => {
+    const summary: CompactArchitectureSummary = {
+      branch: 'main',
+      commitSha: 'b'.repeat(40),
+      totals: {
+        files: 0,
+        directories: 0,
+        symlinks: 0,
+        submodules: 0,
+        bytes: 0,
+        filesWithoutSize: 0,
+        maxDepth: 0,
+        unloadedDirectories: 1,
+        exact: false,
+        bytesExact: true,
+      },
+    };
+    renderInsights(createResource(), summary);
+
+    const structure = screen.getByRole('region', { name: 'Repository structure' });
+    expect(within(structure).getByText('Partial · lower bounds')).toBeTruthy();
+    expect(within(structure).getAllByText('—')).toHaveLength(3);
+    expect(within(structure).getByText('0 B')).toBeTruthy();
+    expect(within(structure).queryByText(/files have no reported size/)).toBeNull();
+    fireEvent.click(within(structure).getByRole('button', { name: 'Open Architecture' }));
     expect(onOpenArchitecture).toHaveBeenCalledTimes(1);
   });
 
