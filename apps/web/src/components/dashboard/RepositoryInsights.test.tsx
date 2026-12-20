@@ -1,9 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RepositoryCollaboration } from '../../activity/collaboration.ts';
+import { RepositoryStatisticsProvider } from '../../activity/RepositoryStatisticsProvider.tsx';
 import { TEST_TOKEN, createFakeFetch, type Handler } from '../../testing/fakeFetch.ts';
 import { makeItem } from '../../testing/fixtures.ts';
-import type { CompactArchitectureSummary } from '../architecture/ArchitectureView.tsx';
+import type { CompactArchitectureSummary } from '../../architecture/summary.ts';
 import { RepositoryInsights } from './RepositoryInsights.tsx';
 
 const GH = 'https://api.github.com';
@@ -142,16 +143,20 @@ function renderInsights(
   repo = repository,
 ) {
   return render(
-    <RepositoryInsights
-      repo={repo}
+    <RepositoryStatisticsProvider
       accessToken={TEST_TOKEN}
-      collaboration={collaboration}
-      architectureSummary={architectureSummary}
       onUnauthorized={onUnauthorized}
-      onBack={onBack}
-      onOpenActivity={onOpenActivity}
-      onOpenArchitecture={onOpenArchitecture}
-    />,
+      repository={{ owner: repo.owner, name: repo.name }}
+    >
+      <RepositoryInsights
+        repo={repo}
+        collaboration={collaboration}
+        architectureSummary={architectureSummary}
+        onBack={onBack}
+        onOpenActivity={onOpenActivity}
+        onOpenArchitecture={onOpenArchitecture}
+      />
+    </RepositoryStatisticsProvider>,
   );
 }
 
@@ -287,16 +292,20 @@ describe('RepositoryInsights', () => {
       pushedAt: new Date(Date.now() + offset).toISOString(),
     });
     render(
-      <RepositoryInsights
-        repo={repo}
+      <RepositoryStatisticsProvider
         accessToken={TEST_TOKEN}
-        collaboration={createResource()}
-        architectureSummary={null}
         onUnauthorized={onUnauthorized}
-        onBack={onBack}
-        onOpenActivity={onOpenActivity}
-        onOpenArchitecture={onOpenArchitecture}
-      />,
+        repository={{ owner: repo.owner, name: repo.name }}
+      >
+        <RepositoryInsights
+          repo={repo}
+          collaboration={createResource()}
+          architectureSummary={null}
+          onBack={onBack}
+          onOpenActivity={onOpenActivity}
+          onOpenArchitecture={onOpenArchitecture}
+        />
+      </RepositoryStatisticsProvider>,
     );
 
     await screen.findByText('Returned-range commits');

@@ -4,7 +4,9 @@ import { GitHubApiError, type GitHubRateLimit } from '../github/client.ts';
 import {
   loadContributorStatistics,
   loadWeeklyCommitActivity,
+  type ContributorActivity,
   type StatisticsResponse,
+  type WeeklyCommitActivity,
 } from '../github/statistics.ts';
 import { TEST_TOKEN } from '../testing/fakeFetch.ts';
 import type { RepositoryRef } from '../github/tree.ts';
@@ -41,6 +43,109 @@ afterEach(() => {
 });
 
 describe('useRepositoryStatistics', () => {
+  it('reuses cached datasets across exact enablement changes without duplicate requests', async () => {
+    const onUnauthorized = vi.fn();
+    vi.mocked(loadWeeklyCommitActivity).mockResolvedValue(
+      available([{ week: 1, total: 2, days: [1, 1, 0, 0, 0, 0, 0] }]),
+    );
+    vi.mocked(loadContributorStatistics).mockResolvedValue(
+      available<readonly ContributorActivity[]>([
+        {
+          total: 2,
+          author: { id: 1, login: 'octo' },
+          weeks: [{ week: 1, additions: 2, deletions: 0, commits: 2 }],
+        },
+      ]),
+    );
+    const { result, rerender } = renderHook(
+      ({ enabled }: { enabled: boolean | { activity: boolean; contributors: boolean } }) =>
+        useRepositoryStatistics(TEST_TOKEN, REPOSITORY, onUnauthorized, enabled),
+      { initialProps: { enabled: { activity: true, contributors: false } } },
+    );
+
+    await waitFor(() => expect(result.current.activity.state.status).toBe('ready'));
+    expect(loadWeeklyCommitActivity).toHaveBeenCalledTimes(1);
+    expect(loadContributorStatistics).not.toHaveBeenCalled();
+
+    rerender({ enabled: { activity: false, contributors: true } });
+    await waitFor(() => expect(result.current.contributors.state.status).toBe('ready'));
+    expect(loadWeeklyCommitActivity).toHaveBeenCalledTimes(1);
+    expect(loadContributorStatistics).toHaveBeenCalledTimes(1);
+
+    rerender({ enabled: { activity: false, contributors: false } });
+    await act(async () => Promise.resolve());
+    expect(loadWeeklyCommitActivity).toHaveBeenCalledTimes(1);
+    expect(loadContributorStatistics).toHaveBeenCalledTimes(1);
+
+    rerender({ enabled: { activity: true, contributors: true } });
+    await act(async () => Promise.resolve());
+    expect(result.current.activity.state.status).toBe('ready');
+    expect(result.current.contributors.state.status).toBe('ready');
+    expect(loadWeeklyCommitActivity).toHaveBeenCalledTimes(1);
+    expect(loadContributorStatistics).toHaveBeenCalledTimes(1);
+
+    rerender({ enabled: { activity: true, contributors: false } });
+    await act(async () => Promise.resolve());
+    expect(loadWeeklyCommitActivity).toHaveBeenCalledTimes(1);
+    expect(loadContributorStatistics).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a failed dataset when it is enabled again without changing the cached sibling', async () => {
+    const onUnauthorized = vi.fn();
+    vi.mocked(loadWeeklyCommitActivity).mockRejectedValueOnce(new GitHubApiError('network'));
+    vi.mocked(loadWeeklyCommitActivity).mockResolvedValueOnce(available([]));
+    const { result, rerender } = renderHook(
+      ({ enabled }: { enabled: { activity: boolean; contributors: boolean } }) =>
+        useRepositoryStatistics(TEST_TOKEN, REPOSITORY, onUnauthorized, enabled),
+      { initialProps: { enabled: { activity: true, contributors: true } } },
+    );
+
+    await waitFor(() => expect(result.current.activity.state.status).toBe('failed'));
+    rerender({ enabled: { activity: false, contributors: true } });
+    await act(async () => Promise.resolve());
+    rerender({ enabled: { activity: true, contributors: true } });
+    await waitFor(() => expect(result.current.activity.state.status).toBe('ready'));
+    expect(loadWeeklyCommitActivity).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores an obsolete repository response and resets cached state for the new repository', async () => {
+    const onUnauthorized = vi.fn();
+    let resolveAlpha!: (response: StatisticsResponse<readonly WeeklyCommitActivity[]>) => void;
+    vi.mocked(loadWeeklyCommitActivity).mockImplementation((_token, repository) =>
+      repository.name === 'alpha'
+        ? new Promise((resolve) => {
+            resolveAlpha = resolve;
+          })
+        : Promise.resolve(
+            available<readonly WeeklyCommitActivity[]>([
+              { week: 2, total: 1, days: [1, 0, 0, 0, 0, 0, 0] },
+            ]),
+          ),
+    );
+    const { result, rerender } = renderHook(
+      ({ repository }: { repository: RepositoryRef }) =>
+        useRepositoryStatistics(TEST_TOKEN, repository, onUnauthorized, {
+          activity: true,
+          contributors: false,
+        }),
+      { initialProps: { repository: REPOSITORY } },
+    );
+
+    await act(async () => Promise.resolve());
+    expect(loadWeeklyCommitActivity).toHaveBeenCalledTimes(1);
+    rerender({ repository: { owner: 'octo', name: 'beta' } });
+    await waitFor(() => expect(result.current.activity.state.status).toBe('ready'));
+    await act(async () => {
+      resolveAlpha(
+        available<readonly WeeklyCommitActivity[]>([
+          { week: 1, total: 99, days: [99, 0, 0, 0, 0, 0, 0] },
+        ]),
+      );
+      await Promise.resolve();
+    });
+    expect(result.current.activity.state.data?.[0]?.week).toBe(2);
+    expect(result.current.activity.state.data?.[0]?.total).toBe(1);
+  });
   it.each([
     ['network', new GitHubApiError('network'), true, /connection/i],
     ['rate limit without a reset', new GitHubApiError('rate_limited'), true, /rate limit/i],

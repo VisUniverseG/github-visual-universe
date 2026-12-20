@@ -8,7 +8,10 @@ import {
   partialListMessage,
 } from '../../activity/messages.ts';
 import { statusOf, usePagedList, type PagedListState } from '../../activity/usePagedList.ts';
-import { useRepositoryStatistics } from '../../activity/useRepositoryStatistics.ts';
+import {
+  useRepositoryStatisticsScope,
+  type RepositoryStatistics,
+} from '../../activity/RepositoryStatisticsProvider.tsx';
 import type {
   RepositoryCollaboration,
   SharedPageCollection,
@@ -24,15 +27,13 @@ import {
 import type { PageCursor } from '../../github/activity.ts';
 import type { RepositoryItem } from '../../github/repositories.ts';
 import type { WeeklyCommitActivity } from '../../github/statistics.ts';
-import type { CompactArchitectureSummary } from '../architecture/ArchitectureView.tsx';
+import type { CompactArchitectureSummary } from '../../architecture/summary.ts';
 import { FirstPageFailure, MoreControls } from '../activity/ListParts.tsx';
 
 interface Props {
   readonly repo: RepositoryItem;
-  readonly accessToken: string;
   readonly collaboration: RepositoryCollaboration;
   readonly architectureSummary: CompactArchitectureSummary | null;
-  readonly onUnauthorized: () => void;
   readonly onBack: () => void;
   readonly active?: boolean;
   readonly onOpenActivity: (trigger: HTMLElement) => void;
@@ -121,7 +122,11 @@ function weekLabel(week: number): string {
     : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
 }
 
-function WeeklyActivityChart({ weeks }: { readonly weeks: readonly WeeklyCommitActivity[] }) {
+export function WeeklyActivityChart({
+  weeks,
+}: {
+  readonly weeks: readonly WeeklyCommitActivity[];
+}) {
   const width = 1000;
   const height = 190;
   const left = 44;
@@ -135,19 +140,24 @@ function WeeklyActivityChart({ weeks }: { readonly weeks: readonly WeeklyCommitA
   const max = Math.max(0, ...weeks.map((week) => week.total));
   const first = weeks[0];
   const last = weeks[weeks.length - 1];
+  const accessibleLabel =
+    first === undefined || last === undefined
+      ? 'GitHub-reported weekly commit activity has no returned weeks.'
+      : `GitHub-reported weekly commits from ${weekLabel(first.week)} to ${weekLabel(last.week)}. The chart shows ${formatCount(weeks.length)} returned weeks.`;
 
   return (
     <>
       <svg
         className="insights-weekly-chart"
+        data-report-chart-id="weekly-commit-activity"
+        width={width}
+        height={height}
         viewBox={`0 0 ${String(width)} ${String(height)}`}
         role="img"
-        aria-label={
-          first === undefined || last === undefined
-            ? 'GitHub-reported weekly commit activity has no returned weeks.'
-            : `GitHub-reported weekly commits from ${weekLabel(first.week)} to ${weekLabel(last.week)}. The chart shows ${formatCount(weeks.length)} returned weeks.`
-        }
+        aria-label={accessibleLabel}
       >
+        <title>Weekly commit activity</title>
+        <desc>{accessibleLabel}</desc>
         <line className="timeline-axis" x1={left} y1={baseline} x2={width - right} y2={baseline} />
         <text className="timeline-text" x={left - 6} y={top + 10} textAnchor="end">
           {formatCount(max)}
@@ -289,7 +299,7 @@ function DevelopmentActivity({
   refresh,
   onOpenActivity,
 }: {
-  readonly state: ReturnType<typeof useRepositoryStatistics>['activity']['state'];
+  readonly state: RepositoryStatistics['activity']['state'];
   readonly refresh: () => void;
   readonly onOpenActivity: (trigger: HTMLElement) => void;
 }) {
@@ -361,7 +371,7 @@ function Contributors({
   state,
   refresh,
 }: {
-  readonly state: ReturnType<typeof useRepositoryStatistics>['contributors']['state'];
+  readonly state: RepositoryStatistics['contributors']['state'];
   readonly refresh: () => void;
 }) {
   const metrics = state.data === null ? null : summarizeContributors(state.data);
@@ -764,10 +774,8 @@ function RepositoryStructure({
 
 export function RepositoryInsights({
   repo,
-  accessToken,
   collaboration,
   architectureSummary,
-  onUnauthorized,
   onBack,
   active = true,
   onOpenActivity,
@@ -775,21 +783,15 @@ export function RepositoryInsights({
 }: Props) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [collaborationRequested, setCollaborationRequested] = useState(false);
-  const endedRef = useRef(false);
-  const endSession = useCallback(() => {
-    if (endedRef.current) return;
-    endedRef.current = true;
-    onUnauthorized();
-  }, [onUnauthorized]);
-  const statistics = useRepositoryStatistics(
-    accessToken,
-    { owner: repo.owner, name: repo.name },
-    endSession,
-  );
+  const { statistics, endSession, enableStatistics } = useRepositoryStatisticsScope();
 
   useEffect(() => {
     if (active) headingRef.current?.focus();
   }, [active]);
+
+  useEffect(() => {
+    if (active) enableStatistics({ activity: true, contributors: true });
+  }, [active, enableStatistics]);
 
   return (
     <section aria-labelledby="insights-heading" className="repository-insights">
