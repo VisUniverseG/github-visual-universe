@@ -9,6 +9,7 @@ interface Props {
   readonly onOpenInsights: (trigger: HTMLElement) => void;
   readonly onOpenArchitecture: (trigger: HTMLElement) => void;
   readonly onOpenActivity: (trigger: HTMLElement) => void;
+  readonly onOpenReports: (trigger: HTMLElement) => void;
 }
 
 interface Row {
@@ -26,6 +27,7 @@ export function RepositoryDetail({
   onOpenInsights,
   onOpenArchitecture,
   onOpenActivity,
+  onOpenReports,
 }: Props) {
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -95,6 +97,14 @@ export function RepositoryDetail({
           onClick={(event) => onOpenActivity(event.currentTarget)}
         >
           View activity
+        </button>
+        <button
+          type="button"
+          className="primary"
+          data-reports-button
+          onClick={(event) => onOpenReports(event.currentTarget)}
+        >
+          View Reports
         </button>
       </div>
 

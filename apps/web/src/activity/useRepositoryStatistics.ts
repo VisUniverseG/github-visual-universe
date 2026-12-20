@@ -28,12 +28,18 @@ export interface StatisticsState<T> {
 interface StatisticsOptions<T> {
   readonly accessToken: string;
   readonly repository: RepositoryRef;
+  readonly enabled: boolean;
   readonly load: (
     token: string,
     repository: RepositoryRef,
     signal: AbortSignal,
   ) => Promise<StatisticsResponse<T>>;
   readonly onUnauthorized: () => void;
+}
+
+export interface RepositoryStatisticsEnablement {
+  readonly activity: boolean;
+  readonly contributors: boolean;
 }
 
 const INITIAL_STATE: StatisticsState<never> = {
@@ -79,10 +85,33 @@ function blockedUntil(rateLimit: GitHubRateLimit | null): number | null {
   return rateLimit?.remaining === 0 && rateLimit.resetAt !== null ? rateLimit.resetAt : null;
 }
 
-function useStatistics<T>({ accessToken, repository, load, onUnauthorized }: StatisticsOptions<T>) {
+function useStatistics<T>({
+  accessToken,
+  repository,
+  enabled,
+  load,
+  onUnauthorized,
+}: StatisticsOptions<T>) {
   const [state, setState] = useState<StatisticsState<T>>(INITIAL_STATE);
+  const stateRef = useRef(state);
   const activeRequest = useRef<AbortController | null>(null);
   const blockedUntilRef = useRef<number | null>(null);
+  const repositoryKey = `${accessToken}:${repository.owner}/${repository.name}`;
+  const previousRepositoryKey = useRef(repositoryKey);
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  useEffect(() => {
+    if (previousRepositoryKey.current === repositoryKey) return;
+    previousRepositoryKey.current = repositoryKey;
+    activeRequest.current?.abort();
+    activeRequest.current = null;
+    blockedUntilRef.current = null;
+    stateRef.current = INITIAL_STATE;
+    setState(INITIAL_STATE);
+  }, [repositoryKey]);
 
   const refresh = useCallback(async () => {
     if (activeRequest.current !== null) return;
@@ -143,6 +172,10 @@ function useStatistics<T>({ accessToken, repository, load, onUnauthorized }: Sta
   }, [accessToken, onUnauthorized, repository.name, repository.owner, load]);
 
   useEffect(() => {
+    if (!enabled) return;
+    const currentStatus = stateRef.current.status;
+    if (currentStatus === 'ready' || currentStatus === 'pending' || currentStatus === 'empty')
+      return;
     let active = true;
     queueMicrotask(() => {
       if (active) void refresh();
@@ -152,7 +185,7 @@ function useStatistics<T>({ accessToken, repository, load, onUnauthorized }: Sta
       activeRequest.current?.abort();
       activeRequest.current = null;
     };
-  }, [refresh]);
+  }, [enabled, refresh]);
 
   const until = state.blockedUntil;
   useEffect(() => {
@@ -176,16 +209,19 @@ export function useRepositoryStatistics(
   accessToken: string,
   repository: RepositoryRef,
   onUnauthorized: () => void,
+  enabled: boolean | RepositoryStatisticsEnablement = true,
 ) {
   const activity = useStatistics<readonly WeeklyCommitActivity[]>({
     accessToken,
     repository,
+    enabled: typeof enabled === 'boolean' ? enabled : enabled.activity,
     load: loadWeeklyCommitActivity,
     onUnauthorized,
   });
   const contributors = useStatistics<readonly ContributorActivity[]>({
     accessToken,
     repository,
+    enabled: typeof enabled === 'boolean' ? enabled : enabled.contributors,
     load: loadContributorStatistics,
     onUnauthorized,
   });

@@ -7,7 +7,8 @@ import {
   partialTreeMessage,
 } from '../../architecture/messages.ts';
 import { ancestors, displayText } from '../../architecture/model.ts';
-import type { TreeNode, TreeTotals } from '../../architecture/store.ts';
+import type { TreeNode } from '../../architecture/store.ts';
+import type { CompactArchitectureSummary } from '../../architecture/summary.ts';
 import type { Metric } from '../../architecture/treemap.ts';
 import { useDirectoryLoader } from '../../architecture/useDirectoryLoader.ts';
 import { useRepositoryTree } from '../../architecture/useRepositoryTree.ts';
@@ -29,11 +30,7 @@ interface Props {
   readonly onSummary?: (summary: CompactArchitectureSummary) => void;
 }
 
-export interface CompactArchitectureSummary {
-  readonly branch: string;
-  readonly commitSha: string;
-  readonly totals: TreeTotals;
-}
+export type { CompactArchitectureSummary } from '../../architecture/summary.ts';
 
 /** Architecture of one repository: its default branch's file tree, read-only. */
 export function ArchitectureView({
